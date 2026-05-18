@@ -34,11 +34,20 @@ To use the AI Assistant, you need a free API Key from Google AI Studio:
 5. Copy the generated API Key.
 
 ### 3. Configure Environment Variables
-1. Rename `.env.example` file - to `.env`:
-   ```bash
-   cp .env.example .env
-   ```
-   *(On Windows, you can simply duplicate and rename `.env.example` to `.env` using File Explorer)*
+1. Duplicate `.env.example` and name the new file `.env`:
+   - **Linux/macOS (Terminal) & Windows (Git Bash):**
+     ```bash
+     cp .env.example .env
+     ```
+   - **Windows (Command Prompt):**
+     ```cmd
+     copy .env.example .env
+     ```
+   - **Windows (PowerShell):**
+     ```powershell
+     Copy-Item .env.example .env
+     ```
+   - *Or simply duplicate and rename `.env.example` to `.env` using File Explorer/Finder.*
 2. Open the `.env` file and replace `your_gemini_api_key_here` with your copied API key:
    ```env
    VITE_GEMINI_API_KEY=AIzaSy...
@@ -54,6 +63,14 @@ npm install
 npm run dev
 ```
 Open your browser and navigate to the address shown in the terminal (usually `http://localhost:5173`).
+
+---
+
+## ⚡ Quick Start for Windows (Alternative)
+If you are on Windows, we have included a handy launcher script that handles setup, installation, and startup in one single click:
+1. Double-click the **`run.bat`** file in the root folder of the project.
+2. It will automatically duplicate the `.env` file (if missing), check and run `npm install` (first-time setup), and boot up the development server!
+3. Open `.env` and fill in your `VITE_GEMINI_API_KEY` whenever you are ready.
 
 ---
 

@@ -34,11 +34,20 @@ cd math-editor
 5. Sao chép (Copy) đoạn API Key được tạo ra.
 
 ### 3. Cấu Hình Biến Môi Trường
-1. Đổi tên file `.env.example` thành `.env`:
-   ```bash
-   cp .env.example .env
-   ```
-   *(Trên hệ điều hành Windows, bạn có thể sao chép trực tiếp tệp `.env.example` và đổi tên thành `.env` bằng File Explorer)*
+1. Nhân bản tệp `.env.example` và đặt tên tệp mới là `.env`:
+   - **Linux/macOS (Terminal) & Windows (Git Bash):**
+     ```bash
+     cp .env.example .env
+     ```
+   - **Windows (Command Prompt):**
+     ```cmd
+     copy .env.example .env
+     ```
+   - **Windows (PowerShell):**
+     ```powershell
+     Copy-Item .env.example .env
+     ```
+   - *Hoặc đơn giản là copy và đổi tên `.env.example` thành `.env` bằng File Explorer/Finder.*
 2. Mở tệp `.env` vừa tạo và thay thế `your_gemini_api_key_here` bằng khóa API Key bạn vừa sao chép:
    ```env
    VITE_GEMINI_API_KEY=AIzaSy...
@@ -54,6 +63,14 @@ npm install
 npm run dev
 ```
 Mở trình duyệt và truy cập theo đường dẫn hiển thị ở terminal (thường là `http://localhost:5173`).
+
+---
+
+## ⚡ Khởi Động Nhanh Trên Windows (Tùy Chọn)
+Nếu bạn đang sử dụng hệ điều hành Windows, dự án đã đi kèm một tập lệnh tự động hóa giúp thiết lập, cài đặt và khởi động chỉ với một cú click chuột:
+1. Nhấp đúp chuột vào tệp **`run.bat`** ở thư mục gốc của dự án.
+2. Tập lệnh sẽ tự động nhân bản file `.env` (nếu chưa có), kiểm tra và tự động chạy `npm install` (trong lần chạy đầu tiên), và khởi động máy chủ lập trình Vite!
+3. Mở file `.env` ra và dán `VITE_GEMINI_API_KEY` của bạn vào bất cứ khi nào sẵn sàng.
 
 ---
 
