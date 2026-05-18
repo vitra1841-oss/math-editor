@@ -21,7 +21,7 @@ Một ứng dụng web soạn thảo văn bản toán học WYSIWYG trực quan 
 
 ### 1. Tải mã nguồn về máy (Clone)
 ```bash
-git clone <repository-url>
+git clone https://github.com/vitra1841-oss/math-editor.git
 cd math-editor
 ```
 

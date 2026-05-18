@@ -21,7 +21,7 @@ A simple yet powerful web-based WYSIWYG Math Editor built with **React**, **Vite
 
 ### 1. Clone the repository
 ```bash
-git clone <repository-url>
+git clone https://github.com/vitra1841-oss/math-editor.git
 cd math-editor
 ```
 
