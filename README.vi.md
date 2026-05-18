@@ -1,0 +1,68 @@
+# Trình Soạn Thảo Công Thức Toán Học WYSIWYG với Trợ Lý AI Gemini
+
+Một ứng dụng web soạn thảo văn bản toán học WYSIWYG trực quan và mạnh mẽ, được xây dựng bằng **React**, **Vite**, **Tiptap**, và **MathQuill**. Dự án cho phép soạn thảo các công thức trực quan và tự động trích xuất công thức từ hình ảnh nhờ Google Gemini AI.
+
+---
+
+## 🚀 Tính Năng Nổi Bật
+
+### 1. Soạn Thảo Công Thức Trực Quan (MathQuill & KaTeX)
+- **Soạn thảo trực quan:** Nhập liệu và chỉnh sửa trực tiếp các công thức toán học dễ dàng theo thời gian thực (WYSIWYG) thay vì gõ mã code thô.
+- **Hiển thị KaTeX:** Hiển thị công thức toán học sắc nét và tốc độ cao.
+- **Mẫu công thức:** Chèn nhanh các biểu thức và ký hiệu toán học phổ biến qua thanh công cụ có sẵn.
+
+### 2. Trợ Lý Toán Học AI (Gemini OCR)
+- **Sức mạnh từ Gemini AI:** Sử dụng mô hình `gemini-2.5-flash-lite` của Google để nhận diện và dịch công thức toán từ hình ảnh sang văn bản.
+- **Tải ảnh tiện lợi:** Hỗ trợ tải tệp ảnh lên, kéo thả ảnh hoặc dán ảnh trực tiếp từ bộ nhớ tạm (`Ctrl + V`) để tự động chuyển đổi sang mã LaTeX và chèn vào trang.
+
+---
+
+## 💻 Hướng Dẫn Cài Đặt và Chạy Dự Án
+
+### 1. Tải mã nguồn về máy (Clone)
+```bash
+git clone <repository-url>
+cd math-editor
+```
+
+### 2. Lấy khóa Google Gemini API Key
+Để tính năng nhận diện AI hoạt động, bạn cần một mã API Key miễn phí từ Google AI Studio:
+1. Truy cập vào trang web [Google AI Studio](https://aistudio.google.com/).
+2. Đăng nhập bằng tài khoản Google của bạn.
+3. Click vào nút **Get API Key** ở góc phía trên.
+4. Chọn **Create API Key** (Bạn có thể chọn tạo khóa trong một dự án Google Cloud mới hoặc dùng dự án có sẵn).
+5. Sao chép (Copy) đoạn API Key được tạo ra.
+
+### 3. Cấu Hình Biến Môi Trường
+1. Đổi tên file `.env.example` thành `.env`:
+   ```bash
+   cp .env.example .env
+   ```
+   *(Trên hệ điều hành Windows, bạn có thể sao chép trực tiếp tệp `.env.example` và đổi tên thành `.env` bằng File Explorer)*
+2. Mở tệp `.env` vừa tạo và thay thế `your_gemini_api_key_here` bằng khóa API Key bạn vừa sao chép:
+   ```env
+   VITE_GEMINI_API_KEY=AIzaSy...
+   ```
+
+### 4. Cài Đặt Thư Viện
+```bash
+npm install
+```
+
+### 5. Khởi Chạy Dự Án
+```bash
+npm run dev
+```
+Mở trình duyệt và truy cập theo đường dẫn hiển thị ở terminal (thường là `http://localhost:5173`).
+
+---
+
+## 💡 Hướng Dẫn Sử Dụng Trợ Lý Nhận Diện Công Thức AI
+1. Nhấp chọn nút **Import from Image** tại tab **Home** trên thanh công cụ Ribbon trên cùng để mở bảng điều khiển AI bên phải.
+2. Kéo thả, tải lên hoặc dán (`Ctrl + V`) hình ảnh chứa công thức toán học vào khung của bảng điều khiển AI.
+3. Trí tuệ nhân tạo sẽ tự động trích xuất các công thức toán và chèn chúng vào văn bản dưới dạng khối MathQuill có thể chỉnh sửa ngay tại vị trí con trỏ chuột.
+
+---
+
+## 📄 Giấy Phép
+Dự án được phát hành dưới dạng mã nguồn mở.

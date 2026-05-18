@@ -1,0 +1,223 @@
+import React, { useState, useEffect, useRef } from 'react'
+import { NodeViewWrapper } from '@tiptap/react'
+import katex from 'katex'
+
+export default function MathQuillEquationView({ node, updateAttributes, selected, editor, getPos }) {
+  const [isEditing, setIsEditing] = useState(() => {
+    // If it's a newly inserted template (command) or completely empty, start editing immediately
+    const initLatex = node.attrs.latex
+    return !initLatex || initLatex.startsWith('__cmd__:')
+  })
+  
+  const mqRef = useRef(null)
+  const wrapperRef = useRef(null)
+  const mathFieldRef = useRef(null)
+  const [latexValue, setLatexValue] = useState(node.attrs.latex)
+
+  // Track latex updates from external sources
+  useEffect(() => {
+    setLatexValue(node.attrs.latex)
+  }, [node.attrs.latex])
+
+  const handleConfirm = () => {
+    if (!mathFieldRef.current) return
+    let currentLatex = mathFieldRef.current.latex()
+    
+    // Replace any leftover command tags if user didn't type anything
+    if (currentLatex.startsWith('__cmd__:')) {
+      currentLatex = ''
+    }
+    
+    updateAttributes({ latex: currentLatex })
+    setIsEditing(false)
+  }
+
+  const handleCancel = () => {
+    setIsEditing(false)
+  }
+
+  // Set up MathQuill MathField editor (only active in edit mode)
+  useEffect(() => {
+    if (!window.MathQuill || !mqRef.current || !isEditing) return
+
+    const MQ = window.MathQuill.getInterface(2)
+    mqRef.current.innerHTML = '' // Prevent duplicate renderings
+
+    // Mount Visual MathField Editor
+    const mathField = MQ.MathField(mqRef.current, {
+      spaceBehavesLikeTab: false,
+      handlers: {
+        enter: () => {
+          handleConfirm()
+        }
+      }
+    })
+
+    mathFieldRef.current = mathField
+    
+    // Auto focus visual boxes immediately and trigger templates on creation
+    setTimeout(() => {
+      if (mathField) {
+        mathField.focus()
+        
+        if (latexValue && latexValue.startsWith('__cmd__:')) {
+          const cmd = latexValue.substring(8) // Extract visual command (e.g. \\frac, \\sqrt)
+          mathField.cmd(cmd)
+        } else {
+          mathField.latex(latexValue || '')
+        }
+      }
+    }, 50)
+  }, [isEditing])
+
+  // Click outside auto-confirms and saves visual equation
+  useEffect(() => {
+    if (!isEditing) return
+
+    const handleClickOutside = (event) => {
+      if (wrapperRef.current && !wrapperRef.current.contains(event.target)) {
+        handleConfirm()
+      }
+    }
+
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [isEditing, latexValue])
+
+  const handleKeyDown = (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      e.stopPropagation()
+      handleCancel()
+    }
+  }
+
+  // Visual mathematical rendering using KaTeX when in Confirmed Mode
+  let renderedHtml = ''
+  let parseError = null
+  if (!isEditing) {
+    let mathLatex = node.attrs.latex || ''
+    
+    // If the saved latex represents an uncommitted command or empty, show placeholders
+    if (!mathLatex.trim() || mathLatex.startsWith('__cmd__:')) {
+      mathLatex = '\\text{Empty Equation}'
+    }
+
+    try {
+      renderedHtml = katex.renderToString(mathLatex, {
+        displayMode: false,
+        throwOnError: true,
+      })
+    } catch (err) {
+      parseError = err.message
+    }
+  }
+
+  return (
+    <NodeViewWrapper
+      as="span"
+      ref={wrapperRef}
+      onKeyDown={handleKeyDown}
+      className={`mathquill-inline-wrapper ${selected ? 'is-selected' : ''} ${isEditing ? 'is-editing' : 'is-confirmed'}`}
+    >
+      {/* Premium Floating Customization Toolbar */}
+      {selected && !isEditing && (
+        <span className="mathquill-floating-toolbar" onClick={(e) => e.stopPropagation()}>
+          <span className="toolbar-item">
+            <label>Fill:</label>
+            <input 
+              type="color" 
+              value={node.attrs.fill === 'transparent' ? '#ffffff' : node.attrs.fill} 
+              onChange={(e) => updateAttributes({ fill: e.target.value })} 
+            />
+            {node.attrs.fill !== 'transparent' && (
+              <button type="button" className="btn-clear" onClick={() => updateAttributes({ fill: 'transparent' })} title="Clear Fill">×</button>
+            )}
+          </span>
+          <span className="toolbar-item">
+            <label>Outline:</label>
+            <input 
+              type="color" 
+              value={node.attrs.stroke === 'transparent' ? '#3b82f6' : node.attrs.stroke} 
+              onChange={(e) => updateAttributes({ stroke: e.target.value, strokeWidth: node.attrs.strokeWidth || 1 })} 
+            />
+            {node.attrs.stroke !== 'transparent' && (
+              <button type="button" className="btn-clear" onClick={() => updateAttributes({ stroke: 'transparent', strokeWidth: 0 })} title="Clear Outline">×</button>
+            )}
+          </span>
+          {node.attrs.stroke !== 'transparent' && (
+            <span className="toolbar-item">
+              <select 
+                value={node.attrs.strokeWidth || 1} 
+                onChange={(e) => updateAttributes({ strokeWidth: parseInt(e.target.value) })}
+              >
+                <option value={1}>1px</option>
+                <option value={2}>2px</option>
+                <option value={3}>3px</option>
+              </select>
+            </span>
+          )}
+        </span>
+      )}
+
+      {isEditing ? (
+        <span className="mathquill-editor-wrapper">
+          <span 
+            ref={mqRef} 
+            className="mathquill-editable-field"
+            onClick={(e) => e.stopPropagation()}
+          />
+          <span className="mathquill-inline-controls">
+            <button 
+              type="button" 
+              onClick={handleConfirm} 
+              className="btn-quill-confirm" 
+              title="Confirm (Enter)"
+            >
+              ✓
+            </button>
+            <button 
+              type="button" 
+              onClick={handleCancel} 
+              className="btn-quill-cancel"
+              title="Cancel (Esc)"
+            >
+              ×
+            </button>
+          </span>
+        </span>
+      ) : (
+        <span
+          onClick={(e) => {
+            // Select the node on single click
+            if (typeof getPos === 'function' && editor) {
+              e.preventDefault()
+              e.stopPropagation()
+              editor.commands.setNodeSelection(getPos())
+            }
+          }}
+          onDoubleClick={(e) => {
+            e.stopPropagation()
+            setIsEditing(true)
+          }}
+          style={{
+            backgroundColor: node.attrs.fill || 'transparent',
+            borderColor: (node.attrs.strokeWidth && node.attrs.strokeWidth > 0 && node.attrs.stroke !== 'transparent') ? node.attrs.stroke : 'transparent',
+            borderWidth: (node.attrs.strokeWidth && node.attrs.strokeWidth > 0 && node.attrs.stroke !== 'transparent') ? `${node.attrs.strokeWidth}px` : '1px',
+            borderStyle: 'solid',
+          }}
+          className="mathquill-katex-confirmed"
+          title="Double-click to visually edit equation"
+        >
+          {parseError ? (
+            <span className="mathquill-katex-error" title={parseError}>
+              [Error: {node.attrs.latex}]
+            </span>
+          ) : (
+            <span dangerouslySetInnerHTML={{ __html: renderedHtml }} className="katex-rendered" />
+          )}
+        </span>
+      )}
+    </NodeViewWrapper>
+  )
+}

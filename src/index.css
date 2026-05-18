@@ -1,0 +1,135 @@
+@import url('https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400..700;1,400..700&family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700&display=swap');
+
+:root {
+  --color-bg-canvas: #ffffff;
+  --color-bg-app: #ffffff;
+  --color-text-main: #1f2937;
+  --color-text-muted: #6b7280;
+  --color-text-heading: #111827;
+  --color-primary: #000000;
+  --color-primary-hover: #1f2937;
+  --color-accent: #4f46e5;
+  --color-accent-hover: #4338ca;
+  --color-accent-bg: rgba(79, 70, 229, 0.05);
+  --color-accent-border: rgba(79, 70, 229, 0.2);
+  --color-border: #f3f4f6;
+  --color-border-hover: #e5e7eb;
+  --color-error: #ef4444;
+  --color-error-bg: #fef2f2;
+  --color-error-border: #fee2e2;
+  
+  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-heading: 'Outfit', var(--font-sans);
+  --font-mono: 'SF Mono', Consolas, 'Fira Code', monospace;
+  
+  --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+  --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+  
+  --transition-fast: 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-normal: 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--color-bg-app);
+  color: var(--color-text-main);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  min-height: 100vh;
+}
+
+#root {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--color-bg-app);
+}
+
+/* Tiptap Base Typographic Styles inside Editor */
+.math-editor-content {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.8;
+  color: var(--color-text-main);
+  outline: none;
+  min-height: calc(100vh - 180px);
+}
+
+/* Placeholder for empty canvas */
+.ProseMirror p.is-empty::before {
+  content: 'Type text here, or click "Insert Equation" to embed LaTeX...';
+  float: left;
+  color: var(--color-text-muted);
+  pointer-events: none;
+  height: 0;
+  font-style: italic;
+  opacity: 0.55;
+}
+
+.math-editor-content p {
+  margin-top: 0;
+  margin-bottom: 1rem;
+  letter-spacing: -0.005em;
+}
+
+.math-editor-content h1,
+.math-editor-content h2,
+.math-editor-content h3,
+.math-editor-content h4 {
+  font-family: var(--font-heading);
+  color: var(--color-text-heading);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  margin-top: 1.8rem;
+  margin-bottom: 0.8rem;
+}
+
+.math-editor-content h1 {
+  font-size: 2rem;
+  font-weight: 700;
+  margin-top: 0;
+  margin-bottom: 1.5rem;
+}
+
+.math-editor-content h2 {
+  font-size: 1.4rem;
+}
+
+.math-editor-content strong {
+  color: var(--color-text-heading);
+  font-weight: 600;
+}
+
+.math-editor-content kbd {
+  font-family: var(--font-mono);
+  background: #f3f4f6;
+  border: 1px solid #e5e7eb;
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  padding: 1px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-text-heading);
+}
+
+.ProseMirror:focus {
+  outline: none;
+}
+
+/* Custom bullet & ordered lists style */
+.math-editor-content ul,
+.math-editor-content ol {
+  padding-left: 1.5rem;
+  margin-bottom: 1rem;
+}
+
+.math-editor-content li {
+  margin-bottom: 0.3rem;
+}
