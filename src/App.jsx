@@ -995,7 +995,7 @@ export default function App() {
 
   const switchWorkspace = async (id) => {
     if (id === workspaceIdRef.current) return;
-    
+
     setIsTransitioning(true);
     await new Promise(r => setTimeout(r, 180)); // Wait for fade-out animation
 
@@ -1249,7 +1249,7 @@ export default function App() {
       currentFontFamilyRef.current = family;
       setCurrentFontFamily(family);
     }
-    
+
     const sizeAttr = editorInstance.getAttributes('fontSize').size;
     const size = sizeAttr ? parseInt(sizeAttr) : 16;
     if (size !== currentFontSizeRef.current) {
@@ -1504,6 +1504,20 @@ export default function App() {
         if (cleaned.startsWith('\\[') && cleaned.endsWith('\\]')) {
           cleaned = cleaned.substring(2, cleaned.length - 2).trim();
         }
+        // Đổi \frac → \dfrac để font size đồng nhất với text ngoài
+        cleaned = cleaned.replace(/\\dfrac/g, '__DFRAC__')
+        cleaned = cleaned.replace(/\\frac/g, '\\dfrac')
+        cleaned = cleaned.replace(/__DFRAC__/g, '\\dfrac')
+        // \binom → \dbinom
+        cleaned = cleaned.replace(/\\dbinom/g, '__DBINOM__')
+        cleaned = cleaned.replace(/\\binom/g, '\\dbinom')
+        cleaned = cleaned.replace(/__DBINOM__/g, '\\dbinom')
+
+        // \sum, \int, \prod inline → thêm \displaystyle phía trước
+        cleaned = cleaned.replace(
+          /(?<!\\displaystyle\s*)\\(sum|int|prod)(?=[\s_{^\\]|$)/g,
+          '\\displaystyle\\$1'
+        )
         return cleaned;
       };
 
@@ -3442,6 +3456,7 @@ export default function App() {
                 setActiveShapeId(null)
                 setActiveImageId(null)
                 if (!drawMode || e.button !== 0) return
+                e.preventDefault()
                 const rect = e.currentTarget.getBoundingClientRect()
                 const x = (e.clientX - rect.left) / (zoomLevel / 100)
                 const y = (e.clientY - rect.top) / (zoomLevel / 100)

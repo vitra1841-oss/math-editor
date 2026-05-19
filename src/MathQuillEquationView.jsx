@@ -8,7 +8,7 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
     const initLatex = node.attrs.latex
     return !initLatex || initLatex.startsWith('__cmd__:')
   })
-  
+
   const mqRef = useRef(null)
   const wrapperRef = useRef(null)
   const mathFieldRef = useRef(null)
@@ -43,12 +43,26 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
   const handleConfirm = () => {
     if (!mathFieldRef.current) return
     let currentLatex = mathFieldRef.current.latex()
-    
-    // Replace any leftover command tags if user didn't type anything
+
     if (currentLatex.startsWith('__cmd__:')) {
       currentLatex = ''
     }
-    
+
+    // Đổi \frac → \dfrac để KaTeX render tử/mẫu cùng cỡ chữ với text ngoài
+    currentLatex = currentLatex.replace(/\\dfrac/g, '__DFRAC__')
+    currentLatex = currentLatex.replace(/\\frac/g, '\\dfrac')
+    currentLatex = currentLatex.replace(/__DFRAC__/g, '\\dfrac')
+    // \binom → \dbinom
+    currentLatex = currentLatex.replace(/\\dbinom/g, '__DBINOM__')
+    currentLatex = currentLatex.replace(/\\binom/g, '\\dbinom')
+    currentLatex = currentLatex.replace(/__DBINOM__/g, '\\dbinom')
+
+    // \sum, \int, \prod → \displaystyle
+    currentLatex = currentLatex.replace(
+      /(?<!\\displaystyle\s*)\\(sum|int|prod)(?=[\s_{^\\]|$)/g,
+      '\\displaystyle\\$1'
+    )
+
     updateAttributes({ latex: currentLatex })
     setIsEditing(false)
   }
@@ -75,7 +89,7 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
     })
 
     mathFieldRef.current = mathField
-    
+
     // Auto focus visual boxes immediately and trigger templates on creation
     setTimeout(() => {
       if (mathField) {
@@ -84,7 +98,7 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
         if (innerTextarea) {
           innerTextarea.focus()
         }
-        
+
         if (latexValue && latexValue.startsWith('__cmd__:')) {
           const cmd = latexValue.substring(8) // Extract visual command (e.g. \\frac, \\sqrt)
           mathField.cmd(cmd)
@@ -106,12 +120,12 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
         }
       }
       textarea.addEventListener('focus', handleFocus)
-      
+
       // Seed initial active state if already focused
       if (document.activeElement === textarea) {
         handleFocus()
       }
-      
+
       return () => {
         textarea.removeEventListener('focus', handleFocus)
         if (window.activeMathField === mathField) {
@@ -131,7 +145,12 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
     if (!isEditing) return
 
     const handleClickOutside = (event) => {
-      if (wrapperRef.current && !wrapperRef.current.contains(event.target)) {
+      if (
+        wrapperRef.current &&
+        !wrapperRef.current.contains(event.target) &&
+        !event.target.closest('.mq-root-block') &&
+        !event.target.closest('.mq-editable-field')
+      ) {
         handleConfirm()
       }
     }
@@ -153,7 +172,7 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
   let parseError = null
   if (!isEditing) {
     let mathLatex = node.attrs.latex || ''
-    
+
     // If the saved latex represents an uncommitted command or empty, show placeholders
     if (!mathLatex.trim() || mathLatex.startsWith('__cmd__:')) {
       mathLatex = '\\text{Empty Equation}'
@@ -182,10 +201,10 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
         <span className="mathquill-floating-toolbar" onClick={(e) => e.stopPropagation()}>
           <span className="toolbar-item">
             <label>Fill:</label>
-            <input 
-              type="color" 
-              value={node.attrs.fill === 'transparent' ? '#ffffff' : node.attrs.fill} 
-              onChange={(e) => updateAttributes({ fill: e.target.value })} 
+            <input
+              type="color"
+              value={node.attrs.fill === 'transparent' ? '#ffffff' : node.attrs.fill}
+              onChange={(e) => updateAttributes({ fill: e.target.value })}
             />
             {node.attrs.fill !== 'transparent' && (
               <button type="button" className="btn-clear" onClick={() => updateAttributes({ fill: 'transparent' })} title="Clear Fill">×</button>
@@ -193,10 +212,10 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
           </span>
           <span className="toolbar-item">
             <label>Outline:</label>
-            <input 
-              type="color" 
-              value={node.attrs.stroke === 'transparent' ? '#3b82f6' : node.attrs.stroke} 
-              onChange={(e) => updateAttributes({ stroke: e.target.value, strokeWidth: node.attrs.strokeWidth || 1 })} 
+            <input
+              type="color"
+              value={node.attrs.stroke === 'transparent' ? '#3b82f6' : node.attrs.stroke}
+              onChange={(e) => updateAttributes({ stroke: e.target.value, strokeWidth: node.attrs.strokeWidth || 1 })}
             />
             {node.attrs.stroke !== 'transparent' && (
               <button type="button" className="btn-clear" onClick={() => updateAttributes({ stroke: 'transparent', strokeWidth: 0 })} title="Clear Outline">×</button>
@@ -204,8 +223,8 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
           </span>
           {node.attrs.stroke !== 'transparent' && (
             <span className="toolbar-item">
-              <select 
-                value={node.attrs.strokeWidth || 1} 
+              <select
+                value={node.attrs.strokeWidth || 1}
                 onChange={(e) => updateAttributes({ strokeWidth: parseInt(e.target.value) })}
               >
                 <option value={1}>1px</option>
@@ -221,6 +240,7 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
         <span
           className="mathquill-editor-wrapper"
           onClick={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
           onKeyDown={(e) => {
             e.stopPropagation()
             if (e.key === 'Escape') {
@@ -229,22 +249,22 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
             }
           }}
         >
-          <span 
-            ref={mqRef} 
+          <span
+            ref={mqRef}
             className="mathquill-editable-field"
           />
           <span className="mathquill-inline-controls">
-            <button 
-              type="button" 
-              onClick={handleConfirm} 
-              className="btn-quill-confirm" 
+            <button
+              type="button"
+              onClick={handleConfirm}
+              className="btn-quill-confirm"
               title="Confirm (Enter)"
             >
               ✓
             </button>
-            <button 
-              type="button" 
-              onClick={handleCancel} 
+            <button
+              type="button"
+              onClick={handleCancel}
               className="btn-quill-cancel"
               title="Cancel (Esc)"
             >
@@ -271,6 +291,9 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
             e.stopPropagation()
             if (window.clearCanvasSelection) {
               window.clearCanvasSelection()
+            }
+            if (typeof getPos === 'function' && editor) {
+              editor.commands.setTextSelection(getPos())
             }
             setIsEditing(true)
           }}
