@@ -25,13 +25,20 @@ git clone https://github.com/vitra1841-oss/math-editor.git
 cd math-editor
 ```
 
-### 2. Lấy khóa Google Gemini API Key
-Để tính năng nhận diện AI hoạt động, bạn cần một mã API Key miễn phí từ Google AI Studio:
+### 2. Lấy khóa API Key (Gemini hoặc Groq)
+Để tính năng nhận diện AI hoạt động, bạn cần một mã API Key miễn phí. Bạn có thể chọn dùng Google Gemini hoặc Groq:
+
+**Lựa chọn A: Google Gemini (Khuyên dùng cho người mới)**
+*Dễ dàng lấy key, nhưng hạn mức miễn phí thấp và tốc độ phản hồi chậm hơn.*
 1. Truy cập vào trang web [Google AI Studio](https://aistudio.google.com/).
-2. Đăng nhập bằng tài khoản Google của bạn.
-3. Click vào nút **Get API Key** ở góc phía trên.
-4. Chọn **Create API Key** (Bạn có thể chọn tạo khóa trong một dự án Google Cloud mới hoặc dùng dự án có sẵn).
-5. Sao chép (Copy) đoạn API Key được tạo ra.
+2. Đăng nhập bằng tài khoản Google và click vào **Get API Key**.
+3. Tạo khóa và sao chép (bắt đầu bằng `AIzaSy...`).
+
+**Lựa chọn B: Groq (Mô hình Llama 4 Vision siêu tốc)**
+*Tốc độ phản hồi siêu nhanh và hạn mức miễn phí rất cao, lý tưởng khi dùng nhiều.*
+1. Truy cập vào [GroqCloud](https://console.groq.com/keys).
+2. Đăng nhập và tạo một API Key.
+3. Sao chép khóa được tạo ra (bắt đầu bằng `gsk_...`). Hệ thống sẽ tự động nhận diện tiền tố này và chuyển sang dùng Groq API!
 
 ### 3. Cấu Hình Biến Môi Trường
 1. Nhân bản tệp `.env.example` và đặt tên tệp mới là `.env`:

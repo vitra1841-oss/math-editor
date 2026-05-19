@@ -25,13 +25,20 @@ git clone https://github.com/vitra1841-oss/math-editor.git
 cd math-editor
 ```
 
-### 2. Get a Google Gemini API Key
-To use the AI Assistant, you need a free API Key from Google AI Studio:
+### 2. Get an API Key (Gemini or Groq)
+To use the AI Assistant, you need a free API Key. You can choose either Google Gemini or Groq:
+
+**Option A: Google Gemini (Recommended for beginners)**
+*Easy to obtain, but the free tier has a lower quota and slower response speed.*
 1. Go to [Google AI Studio](https://aistudio.google.com/).
-2. Log in with your Google account.
-3. Click the **Get API Key** button.
-4. Click **Create API Key** (you can choose to create a key in a new Google Cloud project or use an existing one).
-5. Copy the generated API Key.
+2. Log in with your Google account and click **Get API Key**.
+3. Create a key and copy it (starts with `AIzaSy...`).
+
+**Option B: Groq (Ultra-fast Llama 4 Vision model)**
+*Ultra-fast response times and high free quota, ideal for heavier usage.*
+1. Go to [GroqCloud](https://console.groq.com/keys).
+2. Log in and create an API Key.
+3. Copy the generated key (starts with `gsk_...`). The app will automatically detect this prefix and switch to the Groq API!
 
 ### 3. Configure Environment Variables
 1. Duplicate `.env.example` and name the new file `.env`:
