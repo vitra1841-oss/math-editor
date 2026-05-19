@@ -49,12 +49,22 @@
 /* Full-width continuous document workspace */
 .editor-container {
   flex-grow: 1;
+  flex-shrink: 0;
+  width: 100%;
   display: flex;
   justify-content: center;
   background-color: #f0f0f0 !important;
   /* light gray background behind canvas */
   overflow: visible !important;
   height: auto !important;
+  transition: opacity 0.15s ease-in-out, transform 0.15s ease-in-out;
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.editor-container.document-switching {
+  opacity: 0;
+  transform: translateY(10px);
 }
 
 .editor-canvas {
@@ -100,35 +110,33 @@
    ---------------------------------------------------- */
 
 .mathquill-inline-wrapper {
-  display: inline-block;
+  display: inline;
   position: relative;
-  vertical-align: middle;
-  line-height: 1;
 }
 
 .mathquill-editor-wrapper {
   display: inline-flex;
   align-items: center;
-  vertical-align: middle;
+  vertical-align: -0.12em;
 }
 
 /* 1. Visual MathField Box - Microsoft Word Style */
 .mathquill-editable-field {
   display: inline-block;
-  vertical-align: middle;
+  vertical-align: baseline;
   min-width: 48px;
   background-color: #ffffff !important;
-  border: 1px dashed var(--color-accent) !important;
+  border: 1px solid var(--color-accent) !important; /* Always solid in editing state */
   border-radius: 4px !important;
-  padding: 3px 8px !important;
-  box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.04) !important;
+  padding: 2px 6px !important;
+  box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.08) !important; /* Premium glow indicator */
   transition: all var(--transition-fast) !important;
   outline: none !important;
 }
 
 .mathquill-editable-field.mq-focused {
   border: 1px solid var(--color-accent) !important;
-  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.12) !important;
+  box-shadow: 0 0 0 4px rgba(79, 70, 229, 0.16) !important; /* Stronger glow when actively focused */
 }
 
 /* Overwrite MathQuill default textareas and cursors inside components */
@@ -146,31 +154,49 @@
 
 /* 2. KaTeX Static Math Rendering - Perfectly Clean Pill Flow */
 .mathquill-katex-confirmed {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  display: inline-block;
+  vertical-align: baseline;
   background-color: transparent;
-  border: 1px solid transparent;
+  outline: 1px solid transparent !important;
+  border: none !important;
   border-radius: 4px;
-  padding: 2px 6px;
+  padding: 0 4px;
   margin: 0 2px;
   cursor: pointer;
-  vertical-align: middle;
   transition: all var(--transition-fast);
   user-select: none;
   -webkit-user-select: none;
 }
 
 .mathquill-katex-confirmed:hover {
-  background-color: rgba(79, 70, 229, 0.05);
-  border-color: rgba(79, 70, 229, 0.2);
+  background-color: rgba(79, 70, 229, 0.05) !important;
+  outline: 1px solid rgba(79, 70, 229, 0.2) !important;
 }
 
 /* Highlights when standard editor selections are on the node */
 .mathquill-inline-wrapper.is-selected .mathquill-katex-confirmed {
-  border-color: var(--color-accent) !important;
-  box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.15) !important;
+  outline: 2px solid var(--color-accent) !important;
   background-color: var(--color-accent-bg) !important;
+  border: none !important;
+}
+
+/* Perfect alignment & scaling for text inside MathQuill and KaTeX equations */
+.mathquill-editable-field,
+.mathquill-katex-confirmed,
+.katex {
+  font-size: 1em !important; /* Perfect 100% scale matching outer text font-size */
+}
+
+/* Match font family for text blocks inside KaTeX equations */
+.ProseMirror .katex .mtext,
+.ProseMirror .katex .text {
+  font-family: 'EB Garamond', serif !important;
+  font-size: 1em !important;
+}
+
+/* Match font family for text blocks inside MathQuill editable box */
+.mq-editable-field .mq-text-mode {
+  font-family: 'EB Garamond', serif !important;
 }
 
 /* Premium Floating Customization Toolbar for Equations */
@@ -309,16 +335,17 @@
 
 .math-task-pane {
   position: fixed;
-  top: 130px;
+  top: 154px;
   right: 0;
   bottom: 0;
   width: 400px;
   background-color: #ffffff;
   border-left: 1px solid var(--color-border);
   box-shadow: -10px 0 30px rgba(0, 0, 0, 0.04);
-  z-index: 999;
+  z-index: 1000;
   display: flex;
   flex-direction: column;
+  flex-shrink: 0;
   transform: translateX(100%);
   transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -552,6 +579,33 @@
   animation: fadeIn 0.2s ease;
 }
 
+.pane-retry-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--color-accent);
+  color: #ffffff;
+  border: none;
+  border-radius: 6px;
+  padding: 10px 16px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+  box-shadow: 0 2px 4px rgba(79, 70, 229, 0.1);
+  outline: none;
+}
+
+.pane-retry-btn:hover {
+  background-color: #4338ca;
+  box-shadow: 0 4px 8px rgba(79, 70, 229, 0.2);
+  transform: translateY(-1px);
+}
+
+.pane-retry-btn:active {
+  transform: translateY(0);
+}
+
 /* Informational Instructions */
 .pane-instructions {
   border-top: 1px dashed var(--color-border);
@@ -599,14 +653,141 @@
   z-index: 1000;
   width: 100%;
   background-color: #f3f4f6;
-  /* light gray background */
   border-bottom: 1px solid #d1d5db;
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  height: 102px;
-  /* 38px tabs row + 64px ribbon row */
+  height: 126px; /* 38px tabs row + 88px ribbon row */
   box-sizing: border-box;
+}
+
+/* Word-style Ribbon Panels */
+.ribbon-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  border-right: 1px solid #e2e8f0;
+  padding: 4px 16px;
+  height: 100%;
+  box-sizing: border-box;
+  flex-shrink: 0;
+}
+
+.ribbon-panel:last-child {
+  border-right: none;
+}
+
+.ribbon-panel-content {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-grow: 1;
+  justify-content: center;
+  height: 52px;
+}
+
+.ribbon-panel-label {
+  font-size: 10.5px;
+  color: #6b7280;
+  font-weight: 500;
+  text-align: center;
+  margin-top: auto;
+  user-select: none;
+  line-height: 1;
+  padding-bottom: 3px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+/* Premium Word-style compact overrides inside Ribbon Panels */
+.ribbon-panel .btn-format {
+  height: 32px !important;
+  width: 32px !important;
+  min-width: 32px !important;
+  min-height: 32px !important;
+  font-size: 13px !important;
+  border-radius: 4px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ribbon-panel .btn-format svg {
+  width: 16px !important;
+  height: 16px !important;
+}
+
+.ribbon-panel .select-format {
+  height: 32px !important;
+  min-height: 32px !important;
+  font-size: 12px !important;
+  border-radius: 4px;
+  padding: 0 20px 0 6px;
+  background-position: right 6px center;
+}
+
+.ribbon-panel .btn-picker {
+  height: 32px !important;
+  width: 32px !important;
+  min-width: 32px !important;
+  min-height: 32px !important;
+  border-radius: 4px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ribbon-panel .btn-picker svg {
+  width: 16px !important;
+  height: 16px !important;
+}
+
+.ribbon-panel .btn-word-icon {
+  height: 48px !important;
+  width: 60px !important;
+  padding: 2px;
+}
+
+.ribbon-panel .btn-word-icon svg {
+  width: 18px !important;
+  height: 18px !important;
+}
+
+.ribbon-panel .btn-word-icon span {
+  font-size: 10px !important;
+  margin-top: 2px !important;
+}
+
+.ribbon-panel .btn-image-import {
+  height: 32px !important;
+  font-size: 12px !important;
+  border-radius: 4px;
+  padding: 0 10px;
+}
+
+.ribbon-panel .btn-image-import svg {
+  width: 14px !important;
+  height: 14px !important;
+}
+
+.ribbon-panel .input-font-name {
+  height: 32px !important;
+  font-size: 12px !important;
+  border-radius: 4px;
+}
+
+.ribbon-panel .btn-quill-template {
+  height: 32px !important;
+  width: 32px !important;
+  min-width: 32px !important;
+  border-radius: 4px;
+}
+
+.ribbon-panel .btn-quill-template .tmpl-icon {
+  font-size: 13px !important;
 }
 
 .toolbar-group {
@@ -1546,4 +1727,14 @@
 .dropdown-popover-animate {
   transform-origin: top left !important;
   animation: popoverFadeIn 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards !important;
+}
+
+/* Caret / cursor hiding when focus is elsewhere */
+.math-app.has-active-canvas .ProseMirror,
+.ProseMirror:not(.ProseMirror-focused),
+.ProseMirror:has(.mathquill-inline-wrapper.is-selected),
+.ProseMirror:has(.mathquill-inline-wrapper.is-editing),
+.ProseMirror:has(.is-selected),
+.ProseMirror:has(.is-editing) {
+  caret-color: transparent !important;
 }

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { useEditor, EditorContent } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import html2canvas from 'html2canvas'
@@ -436,7 +436,7 @@ const isPageJSONEmpty = (json) => {
   return false;
 };
 
-function PageEditor({ id, initialContent, onFocus, onUpdate, editorsRef, onCheckFlow, onBackspaceAtStart, onContextMenu }) {
+function PageEditor({ id, initialContent, onFocus, onUpdate, onSelectionUpdate, editorsRef, onCheckFlow, onBackspaceAtStart, onContextMenu }) {
   const checkTimerRef = useRef(null);
 
   // Clean up timer on unmount
@@ -464,6 +464,9 @@ function PageEditor({ id, initialContent, onFocus, onUpdate, editorsRef, onCheck
         class: 'prose focus:outline-none math-editor-content',
       },
       handleKeyDown(view, event) {
+        if (window.hasActiveCanvas) {
+          return true; // Swallow all keys inside TipTap when a canvas shape or image is selected
+        }
         if (event.key === 'Backspace') {
           const { selection } = view.state;
           if (selection.empty && selection.anchor === 1) {
@@ -475,7 +478,7 @@ function PageEditor({ id, initialContent, onFocus, onUpdate, editorsRef, onCheck
       }
     },
     onUpdate({ editor }) {
-      onUpdate(id, editor.getJSON());
+      onUpdate(id, editor.getJSON(), editor);
 
       // Debounce the overflow and merge check by 300ms
       if (checkTimerRef.current) clearTimeout(checkTimerRef.current);
@@ -485,6 +488,11 @@ function PageEditor({ id, initialContent, onFocus, onUpdate, editorsRef, onCheck
     },
     onFocus({ editor }) {
       onFocus(id, editor);
+    },
+    onSelectionUpdate({ editor }) {
+      if (onSelectionUpdate) {
+        onSelectionUpdate(id, editor);
+      }
     }
   });
 
@@ -533,6 +541,9 @@ function PageEditor({ id, initialContent, onFocus, onUpdate, editorsRef, onCheck
     </div>
   );
 }
+// Memoize so that root-state updates (toolbar, shapes, zoom) don't re-render
+// individual page editors. Callbacks must be stable (useCallback) for this to work.
+const MemoPageEditor = React.memo(PageEditor);
 
 /* -------------------------------------------------------------------------
    MAIN COMPONENT
@@ -544,6 +555,7 @@ export default function App() {
   const [errorMsg, setErrorMsg] = useState(null)
   const [imagePreview, setImagePreview] = useState(null)
   const [successCount, setSuccessCount] = useState(null)
+  const [lastProcessedFile, setLastProcessedFile] = useState(null)
   const [isDragging, setIsDragging] = useState(false)
 
   // Custom Font Import states
@@ -599,7 +611,7 @@ export default function App() {
   }
 
   const [workspacesList, setWorkspacesList] = useState([])
-
+  const [isTransitioning, setIsTransitioning] = useState(false)
   const horizontalRulerRef = useRef(null)
   const [draggingTabIndex, setDraggingTabIndex] = useState(null)
   const [tabDialog, setTabDialog] = useState({
@@ -636,12 +648,229 @@ export default function App() {
   const [isImageMenuOpen, setIsImageMenuOpen] = useState(false)
   const [isShapesMenuOpen, setIsShapesMenuOpen] = useState(false)
   const [fontSizeInputValue, setFontSizeInputValue] = useState(null)
+  const [currentFontFamily, setCurrentFontFamily] = useState('')
+  const [currentFontSize, setCurrentFontSize] = useState(16)
+  const currentFontFamilyRef = useRef('')
+  const currentFontSizeRef = useRef(16)
   const [isFontSizeDropdownOpen, setIsFontSizeDropdownOpen] = useState(false)
   const [zoomLevel, setZoomLevel] = useState(100)
   const [tick, setTick] = useState(0)
   const drawStateRef = useRef(null)
   const dragShapeRef = useRef(null)
   const imageInsertInputRef = useRef(null)
+  const lastActiveMathFieldRef = useRef(null)
+  const contextMenuMathFieldRef = useRef(null)
+  const contextMenuMathFieldTextareaRef = useRef(null)
+  const canvasHistoryRef = useRef([]) // Independent undo stack for shapes/images
+  const canvasRedoHistoryRef = useRef([])
+  const [unifiedTimeline, setUnifiedTimeline] = useState([])
+  const [unifiedRedoTimeline, setUnifiedRedoTimeline] = useState([])
+  const isPerformingUndoRedoRef = useRef(false)
+
+  useEffect(() => {
+    window.lastActiveMathFieldRef = lastActiveMathFieldRef
+    window.clearCanvasSelection = () => {
+      setActiveShapeId(null)
+      setActiveImageId(null)
+    }
+    return () => {
+      window.lastActiveMathFieldRef = null
+      window.clearCanvasSelection = null
+    }
+  }, [])
+
+  const blurAllEditors = () => {
+    Object.values(editorsRef.current).forEach(ed => {
+      if (ed && typeof ed.commands.blur === 'function') {
+        ed.commands.blur();
+      }
+    });
+    setActiveEditor(null);
+    window.getSelection()?.removeAllRanges();
+    if (document.activeElement && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+  };
+
+  // Save/Load canvas and unified history stacks from localStorage
+  const saveCanvasUndoHistory = (val) => {
+    canvasHistoryRef.current = val;
+    localStorage.setItem(`${currentWorkspaceId}_canvas_undo_history`, JSON.stringify(val));
+  }
+
+  const saveCanvasRedoHistory = (val) => {
+    canvasRedoHistoryRef.current = val;
+    localStorage.setItem(`${currentWorkspaceId}_canvas_redo_history`, JSON.stringify(val));
+  }
+
+  const saveUnifiedTimeline = (val) => {
+    setUnifiedTimeline(val);
+    localStorage.setItem(`${currentWorkspaceId}_unified_timeline`, JSON.stringify(val));
+  }
+
+  const saveUnifiedRedoTimeline = (val) => {
+    setUnifiedRedoTimeline(val);
+    localStorage.setItem(`${currentWorkspaceId}_unified_redo_timeline`, JSON.stringify(val));
+  }
+
+  // Load from localStorage on workspace load
+  useEffect(() => {
+    if (!currentWorkspaceId) return;
+    try {
+      const undoHist = localStorage.getItem(`${currentWorkspaceId}_canvas_undo_history`);
+      const redoHist = localStorage.getItem(`${currentWorkspaceId}_canvas_redo_history`);
+      const timeline = localStorage.getItem(`${currentWorkspaceId}_unified_timeline`);
+      const redoTimeline = localStorage.getItem(`${currentWorkspaceId}_unified_redo_timeline`);
+
+      canvasHistoryRef.current = undoHist ? JSON.parse(undoHist) : [];
+      canvasRedoHistoryRef.current = redoHist ? JSON.parse(redoHist) : [];
+      setUnifiedTimeline(timeline ? JSON.parse(timeline) : []);
+      setUnifiedRedoTimeline(redoTimeline ? JSON.parse(redoTimeline) : []);
+    } catch (e) {
+      console.error('Failed to load canvas history:', e);
+      canvasHistoryRef.current = [];
+      canvasRedoHistoryRef.current = [];
+      setUnifiedTimeline([]);
+      setUnifiedRedoTimeline([]);
+    }
+  }, [currentWorkspaceId]);
+
+  const pushCanvasHistory = () => {
+    // 1. Push previous shapes + images state to canvas undo history
+    const newUndoStack = [
+      ...canvasHistoryRef.current,
+      { shapes: [...shapesRef.current], insertedImages: [...insertedImagesRef.current] }
+    ].slice(-50);
+    saveCanvasUndoHistory(newUndoStack);
+
+    // 2. Clear canvas redo history on new action
+    saveCanvasRedoHistory([]);
+
+    // 3. Push "canvas" to unified timeline
+    const newTimeline = [...unifiedTimeline, 'canvas'].slice(-100);
+    saveUnifiedTimeline(newTimeline);
+
+    // 4. Clear unified redo timeline
+    saveUnifiedRedoTimeline([]);
+  }
+
+  const onTextChangeTrack = useCallback(() => {
+    if (isPerformingUndoRedoRef.current) return;
+
+    // Check if the last entry in unifiedTimeline is already 'text'
+    // To prevent duplicate 'text' entries for continuous typing
+    if (unifiedTimeline[unifiedTimeline.length - 1] !== 'text') {
+      const newTimeline = [...unifiedTimeline, 'text'].slice(-100);
+      saveUnifiedTimeline(newTimeline);
+      // Clear redo timelines on new user text action
+      saveUnifiedRedoTimeline([]);
+    }
+  }, [unifiedTimeline, currentWorkspaceId]);
+
+  const onTextChangeTrackRef = useRef(null);
+  onTextChangeTrackRef.current = onTextChangeTrack;
+
+  const performUndo = () => {
+    isPerformingUndoRedoRef.current = true;
+    try {
+      if (unifiedTimeline.length > 0) {
+        const nextTimeline = [...unifiedTimeline];
+        const actionType = nextTimeline.pop();
+
+        if (actionType === 'canvas') {
+          if (canvasHistoryRef.current.length > 0) {
+            // Undo canvas action
+            const currentSnapshot = { shapes: [...shapesRef.current], insertedImages: [...insertedImagesRef.current] };
+            const newRedoStack = [...canvasRedoHistoryRef.current, currentSnapshot].slice(-50);
+            saveCanvasRedoHistory(newRedoStack);
+
+            const prev = canvasHistoryRef.current[canvasHistoryRef.current.length - 1];
+            saveCanvasUndoHistory(canvasHistoryRef.current.slice(0, -1));
+
+            setShapes(prev.shapes);
+            setInsertedImages(prev.insertedImages);
+            setActiveShapeId(null);
+            setActiveImageId(null);
+
+            saveUnifiedTimeline(nextTimeline);
+            saveUnifiedRedoTimeline([...unifiedRedoTimeline, 'canvas'].slice(-100));
+          } else {
+            // No canvas history left, remove this element from timeline and try next
+            saveUnifiedTimeline(nextTimeline);
+            setTimeout(performUndo, 0);
+          }
+        } else if (actionType === 'text') {
+          if (editor && editor.can().undo()) {
+            editor.chain().focus().undo().run();
+            saveUnifiedTimeline(nextTimeline);
+            saveUnifiedRedoTimeline([...unifiedRedoTimeline, 'text'].slice(-100));
+          } else {
+            // No text undo left in editor, remove this element from timeline and try next
+            saveUnifiedTimeline(nextTimeline);
+            setTimeout(performUndo, 0);
+          }
+        }
+      } else {
+        // Fallback: if timeline is empty but editor can undo, just undo editor
+        if (editor && editor.can().undo()) {
+          editor.chain().focus().undo().run();
+        }
+      }
+    } finally {
+      isPerformingUndoRedoRef.current = false;
+    }
+  }
+
+  const performRedo = () => {
+    isPerformingUndoRedoRef.current = true;
+    try {
+      if (unifiedRedoTimeline.length > 0) {
+        const nextRedoTimeline = [...unifiedRedoTimeline];
+        const actionType = nextRedoTimeline.pop();
+
+        if (actionType === 'canvas') {
+          if (canvasRedoHistoryRef.current.length > 0) {
+            // Redo canvas action
+            const currentSnapshot = { shapes: [...shapesRef.current], insertedImages: [...insertedImagesRef.current] };
+            const newUndoStack = [...canvasHistoryRef.current, currentSnapshot].slice(-50);
+            saveCanvasUndoHistory(newUndoStack);
+
+            const next = canvasRedoHistoryRef.current[canvasRedoHistoryRef.current.length - 1];
+            saveCanvasRedoHistory(canvasRedoHistoryRef.current.slice(0, -1));
+
+            setShapes(next.shapes);
+            setInsertedImages(next.insertedImages);
+            setActiveShapeId(null);
+            setActiveImageId(null);
+
+            saveUnifiedRedoTimeline(nextRedoTimeline);
+            saveUnifiedTimeline([...unifiedTimeline, 'canvas'].slice(-100));
+          } else {
+            // No canvas redo left, remove from redo timeline and try next
+            saveUnifiedRedoTimeline(nextRedoTimeline);
+            setTimeout(performRedo, 0);
+          }
+        } else if (actionType === 'text') {
+          if (editor && editor.can().redo()) {
+            editor.chain().focus().redo().run();
+            saveUnifiedRedoTimeline(nextRedoTimeline);
+            saveUnifiedTimeline([...unifiedTimeline, 'text'].slice(-100));
+          } else {
+            // No text redo left, remove from redo timeline and try next
+            saveUnifiedRedoTimeline(nextRedoTimeline);
+            setTimeout(performRedo, 0);
+          }
+        }
+      } else {
+        // Fallback: if redo timeline is empty but editor can redo, just redo editor
+        if (editor && editor.can().redo()) {
+          editor.chain().focus().redo().run();
+        }
+      }
+    } finally {
+      isPerformingUndoRedoRef.current = false;
+    }
+  }
 
   // The active editor
   const editor = activeEditor || editorsRef.current[activePageId] || Object.values(editorsRef.current)[0];
@@ -705,6 +934,7 @@ export default function App() {
       clearTimeout(saveTimeoutRef.current)
     }
     saveTimeoutRef.current = setTimeout(async () => {
+      if (isRestoringRef.current) return;
       try {
         const workspaceData = {
           id: workspaceIdRef.current,
@@ -714,7 +944,7 @@ export default function App() {
           insertedImages: insertedImagesRef.current,
         };
         await saveWorkspaceToDB(workspaceData)
-        
+
         // Also update the workspace list title dynamically
         setWorkspacesList(prev => prev.map(ws => ws.id === workspaceData.id ? { ...ws, title: workspaceData.title } : ws))
 
@@ -739,7 +969,7 @@ export default function App() {
 
   const handleNewWorkspace = async () => {
     const newId = `ws-${Date.now()}`;
-    
+
     // Auto-increment title if 'Untitled Document' already exists
     let baseTitle = 'Untitled Document';
     let title = baseTitle;
@@ -764,6 +994,11 @@ export default function App() {
   };
 
   const switchWorkspace = async (id) => {
+    if (id === workspaceIdRef.current) return;
+    
+    setIsTransitioning(true);
+    await new Promise(r => setTimeout(r, 180)); // Wait for fade-out animation
+
     isRestoringRef.current = true;
     setActiveEditor(null); // Reset active editor to prevent referencing a destroyed editor instance during unmount
     setCurrentWorkspaceId(id);
@@ -772,7 +1007,7 @@ export default function App() {
       setWorkspaceTitle(ws.title || 'Untitled Document');
       setShapes(ws.shapes || []);
       setInsertedImages(ws.insertedImages || []);
-      
+
       const cleanedDoc = cleanDocumentNode(ws.pages);
       if (Array.isArray(cleanedDoc) && cleanedDoc.length > 0) {
         setPages(cleanedDoc);
@@ -785,19 +1020,22 @@ export default function App() {
     setTimeout(() => {
       isRestoringRef.current = false;
       setRestoreCounter(c => c + 1);
-    }, 300);
+      setTimeout(() => {
+        setIsTransitioning(false); // Start fade-in animation
+      }, 50);
+    }, 100);
   };
 
   const deleteCurrentWorkspace = async () => {
     if (workspacesList.length <= 1) return; // Don't delete last workspace
     if (!window.confirm("Are you sure you want to delete this document? This cannot be undone.")) return;
-    
+
     const currentId = workspaceIdRef.current;
     await deleteWorkspaceFromDB(currentId);
-    
+
     const newList = workspacesList.filter(ws => ws.id !== currentId);
     setWorkspacesList(newList);
-    
+
     if (newList.length > 0) {
       await switchWorkspace(newList[0].id);
     }
@@ -935,9 +1173,13 @@ export default function App() {
       if (prevEditor && prevEditor.view && prevEditor.view.dom) {
         const prevDom = prevEditor.view.dom;
         if (prevDom.scrollHeight < 800) {
-          if (doc.childCount > 1) {
+          if (doc.childCount > 0) {
             const firstBlock = doc.firstChild;
-            if (firstBlock) {
+            const firstChildDom = dom.firstElementChild;
+            const firstChildHeight = firstChildDom ? (firstChildDom.offsetHeight + 30) : 0; // +30px safety buffer
+
+            // Only merge if it safely fits on the previous page without overflowing it
+            if (firstBlock && (prevDom.scrollHeight + firstChildHeight < 1047)) {
               isFlowingRef.current = true;
               try {
                 const firstNodeJSON = firstBlock.toJSON();
@@ -960,12 +1202,98 @@ export default function App() {
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // Stable callbacks for MemoPageEditor — these never change identity so
+  // React.memo's shallow-prop check holds on every keystroke, preventing
+  // toolbar / ruler / SVG re-renders from page typing.
+  // ---------------------------------------------------------------------------
+
+  // Store the latest function bodies in refs so useCallback deps stay empty.
+  const onPageContentChangeRef = useRef(null);
+  onPageContentChangeRef.current = onPageContentChange;
+
+  const onBackspaceAtStartRef = useRef(null);
+  onBackspaceAtStartRef.current = onBackspaceAtStart;
+
+  const checkPageFlowAndMergeRef = useRef(null);
+  checkPageFlowAndMergeRef.current = checkPageFlowAndMerge;
+
+  const stableOnUpdate = useCallback((pageId, json, editorInstance) => {
+    onPageContentChangeRef.current(pageId, json);
+    if (editorInstance && editorInstance.can().undo()) {
+      if (onTextChangeTrackRef.current) {
+        onTextChangeTrackRef.current();
+      }
+    }
+  }, []);
+
+  const stableOnBackspaceAtStart = useCallback((pageId) => {
+    onBackspaceAtStartRef.current(pageId);
+  }, []);
+
+  const stableOnCheckFlow = useCallback((pageId) => {
+    checkPageFlowAndMergeRef.current(pageId);
+  }, []);
+
+  const stableOnFocus = useCallback((pageId, editorInstance) => {
+    setActivePageId(pageId);
+    setActiveEditor(editorInstance);
+  }, []);
+
+  const stableOnSelectionUpdate = useCallback((pageId, editorInstance) => {
+    setActivePageId(pageId);
+    setActiveEditor(editorInstance);
+
+    const family = editorInstance.getAttributes('textStyle').fontFamily || '';
+    if (family !== currentFontFamilyRef.current) {
+      currentFontFamilyRef.current = family;
+      setCurrentFontFamily(family);
+    }
+    
+    const sizeAttr = editorInstance.getAttributes('fontSize').size;
+    const size = sizeAttr ? parseInt(sizeAttr) : 16;
+    if (size !== currentFontSizeRef.current) {
+      currentFontSizeRef.current = size;
+      setCurrentFontSize(size);
+    }
+  }, []);
+
+  const stableOnContextMenu = useCallback((e, editorInstance) => {
+    e.preventDefault();
+    const inlineWrapper = e.target.closest('.mathquill-inline-wrapper');
+    const isMath = !!inlineWrapper ||
+      !!e.target.closest('.mathquill-editor-wrapper') ||
+      !!e.target.closest('.mathquill-editable-field') ||
+      !!e.target.closest('.mathquill-katex-confirmed');
+
+    let latexStr = '';
+    if (inlineWrapper) {
+      latexStr = inlineWrapper.getAttribute('data-latex') || '';
+    }
+    if (isMath) {
+      contextMenuMathFieldRef.current = window.activeMathField;
+      contextMenuMathFieldTextareaRef.current = window.activeMathFieldTextarea;
+    } else {
+      contextMenuMathFieldRef.current = null;
+      contextMenuMathFieldTextareaRef.current = null;
+    }
+    setContextMenu({
+      open: true,
+      x: e.clientX,
+      y: e.clientY,
+      type: 'editor',
+      targetId: null,
+      editorInstance,
+      isMath,
+      latex: latexStr,
+    });
+  }, []);
 
 
   const getRulerXFromClientX = (clientX) => {
     if (!horizontalRulerRef.current) return null
     const rect = horizontalRulerRef.current.getBoundingClientRect()
-    const raw = clientX - rect.left
+    const raw = (clientX - rect.left) / (zoomLevel / 100)
     return Math.min(PAGE_WIDTH_PX, Math.max(0, raw))
   }
 
@@ -1027,17 +1355,12 @@ export default function App() {
     setShowFontInput(false)
   }
 
-  // Convert image binary file to base64 inlineData for Gemini generative SDK
-  const fileToGenerativePart = async (file) => {
+  // Convert image binary file to base64 for Groq vision API
+  const fileToBase64 = async (file) => {
     return new Promise((resolve, reject) => {
       const reader = new FileReader()
       reader.onloadend = () => {
-        resolve({
-          inlineData: {
-            data: reader.result.split(',')[1],
-            mimeType: file.type
-          },
-        })
+        resolve(reader.result.split(',')[1])
       }
       reader.onerror = reject
       reader.readAsDataURL(file)
@@ -1048,6 +1371,7 @@ export default function App() {
   const processImageFile = async (file) => {
     if (!file) return
 
+    setLastProcessedFile(file)
     // Show image preview thumbnail
     const objectUrl = URL.createObjectURL(file)
     setImagePreview(objectUrl)
@@ -1055,28 +1379,110 @@ export default function App() {
     setErrorMsg(null)
     setIsLoading(true)
 
+    const apiKey = import.meta.env.VITE_GEMINI_API_KEY
+    if (!apiKey) {
+      setErrorMsg('🔑 API key is not configured in .env')
+      setIsLoading(false)
+      return
+    }
+
+    const isGroq = apiKey.startsWith('gsk_')
+    let equations = null
+
     try {
-      const apiKey = import.meta.env.VITE_GEMINI_API_KEY
-      if (!apiKey) {
-        throw new Error('Gemini API key is not configured in .env')
+      if (isGroq) {
+        // Groq API Vision Flow
+        const base64Data = await fileToBase64(file)
+        const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${apiKey}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            model: 'meta-llama/llama-4-scout-17b-16e-instruct',
+            messages: [
+              {
+                role: 'user',
+                content: [
+                  {
+                    type: 'text',
+                    text: 'Extract all math equations in this image as a JSON array of LaTeX strings. Example: ["x^2=y", "\\\\frac{a}{b}"]. Return a JSON object with a single key "equations" containing the array of LaTeX strings.'
+                  },
+                  {
+                    type: 'image_url',
+                    image_url: {
+                      url: `data:${file.type};base64,${base64Data}`
+                    }
+                  }
+                ]
+              }
+            ],
+            response_format: { type: 'json_object' }
+          })
+        })
+
+        if (!response.ok) {
+          const errorData = await response.json().catch(() => ({}))
+          throw new Error(errorData.error?.message || `Groq API returned error status ${response.status}`)
+        }
+
+        const data = await response.json()
+        const content = data.choices?.[0]?.message?.content
+        if (!content) {
+          throw new Error('No content returned from Groq API')
+        }
+
+        let parsed = null
+        try {
+          parsed = JSON.parse(content)
+        } catch (e) {
+          throw new Error('JSON response from Groq has syntax errors. Please try again.')
+        }
+        equations = parsed.equations || parsed
+
+      } else {
+        // Gemini Generative SDK Flow
+        const genAI = new GoogleGenerativeAI(apiKey)
+        const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash-lite' })
+
+        const fileToGenerativePart = async (f) => {
+          return new Promise((resolve, reject) => {
+            const reader = new FileReader()
+            reader.onloadend = () => {
+              resolve({
+                inlineData: {
+                  data: reader.result.split(',')[1],
+                  mimeType: f.type
+                },
+              })
+            }
+            reader.onerror = reject
+            reader.readAsDataURL(f)
+          })
+        }
+
+        const imagePart = await fileToGenerativePart(file)
+        const prompt = 'Extract all math equations in this image as a JSON array of LaTeX strings. Example: ["x^2=y", "\\frac{a}{b}"]. Return only the raw JSON array.'
+
+        const result = await model.generateContent([prompt, imagePart])
+        const responseText = result.response.text()
+
+        // Strip potential markdown surrounding blocks
+        let cleanedText = responseText.trim()
+        cleanedText = cleanedText.replace(/```[a-zA-Z]*\n?/g, '').replace(/```/g, '').trim()
+
+        const arrayMatch = cleanedText.match(/\[[\s\S]*\]/)
+        if (arrayMatch) {
+          try {
+            equations = JSON.parse(arrayMatch[0])
+          } catch (e) {
+            throw new Error('JSON response from Gemini has syntax errors. Please try again.')
+          }
+        } else {
+          throw new Error('No valid JSON array found in Gemini response.')
+        }
       }
-
-      const genAI = new GoogleGenerativeAI(apiKey)
-      const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash-lite' })
-
-      const imagePart = await fileToGenerativePart(file)
-      const prompt = 'Extract all math equations in this image as a JSON array of LaTeX strings. Example: ["x^2=y", "\\frac{a}{b}"]. Return only the raw JSON array.'
-
-      const result = await model.generateContent([prompt, imagePart])
-      const responseText = result.response.text()
-
-      // Strip potential markdown surrounding blocks
-      let cleanedText = responseText.trim()
-      if (cleanedText.startsWith('```')) {
-        cleanedText = cleanedText.replace(/^```(json)?/, '').replace(/```$/, '').trim()
-      }
-
-      const equations = JSON.parse(cleanedText)
 
       if (!Array.isArray(equations) || equations.length === 0) {
         setErrorMsg('No equations found in image')
@@ -1122,18 +1528,19 @@ export default function App() {
     } catch (err) {
       console.error(err)
       const errMsg = String(err.message || err).toLowerCase();
-      let friendlyMsg = 'Đã xảy ra lỗi khi phân tích ảnh. Vui lòng kiểm tra và thử lại!';
+      const serviceName = isGroq ? 'Groq' : 'Gemini';
+      let friendlyMsg = `An error occurred while analyzing the image via ${serviceName}. Please verify and try again!`;
 
       if (errMsg.includes('503') || errMsg.includes('high demand') || errMsg.includes('overloaded') || errMsg.includes('service unavailable')) {
-        friendlyMsg = '⚠️ Máy chủ Gemini đang quá tải do lưu lượng truy cập cao (Lỗi 503). Vui lòng gửi lại yêu cầu sau vài giây!';
+        friendlyMsg = `⚠️ ${serviceName} server is overloaded due to high traffic (Error 503). Please click retry in a few seconds!`;
       } else if (errMsg.includes('429') || errMsg.includes('quota') || errMsg.includes('rate limit') || errMsg.includes('exhausted')) {
-        friendlyMsg = '⏳ Đã đạt giới hạn lượt yêu cầu miễn phí (Lỗi 429). Vui lòng đợi một lát rồi thử lại!';
-      } else if (errMsg.includes('api key') || errMsg.includes('api_key') || errMsg.includes('400') || errMsg.includes('key is not configured')) {
-        friendlyMsg = '🔑 Khóa API Gemini không hợp lệ hoặc chưa được cấu hình chính xác trong file .env. Vui lòng kiểm tra lại!';
+        friendlyMsg = `⏳ Free tier request rate limit reached (Error 429). Please wait a moment and try again!`;
+      } else if (errMsg.includes('api key') || errMsg.includes('api_key') || errMsg.includes('400') || errMsg.includes('key is not configured') || errMsg.includes('invalid authorization')) {
+        friendlyMsg = `🔑 Invalid ${serviceName} API key or not configured correctly in .env. Please check and configure it!`;
       } else if (errMsg.includes('network') || errMsg.includes('fetch') || errMsg.includes('internet') || errMsg.includes('failed to fetch')) {
-        friendlyMsg = '🌐 Lỗi kết nối mạng. Vui lòng kiểm tra lại đường truyền Internet của bạn!';
+        friendlyMsg = '🌐 Network connection error. Please verify your internet connection and try again!';
       } else if (err.message) {
-        friendlyMsg = `❌ Lỗi: ${err.message.replace(/https?:\/\/[^\s]+/, 'API Service')}`;
+        friendlyMsg = `❌ Error: ${err.message.replace(/https?:\/\/[^\s]+/, 'API Service')}`;
       }
 
       setErrorMsg(friendlyMsg)
@@ -1261,39 +1668,119 @@ export default function App() {
   }
 
   const handleEditorCopy = async () => {
-    if (!editor) return
-    const { state } = editor
-    const { from, to } = state.selection
-    const text = state.doc.textBetween(from, to, ' ')
-    if (text) {
-      await navigator.clipboard.writeText(text)
+    const activeMathField = contextMenuMathFieldRef.current;
+    if (contextMenu.isMath) {
+      if (activeMathField) {
+        const activeEl = contextMenuMathFieldTextareaRef.current;
+        if (activeEl && typeof activeEl.focus === 'function') {
+          activeEl.focus();
+          document.execCommand('copy');
+          return;
+        }
+      }
+      // Fallback/Confirmed mode: Focus editor (which selects the KaTeX block node) and run native copy
+      if (editor) {
+        editor.commands.focus();
+        document.execCommand('copy');
+      }
+      return;
+    }
+
+    if (editor) {
+      editor.commands.focus();
+      document.execCommand('copy');
     }
   }
 
   const handleEditorCut = async () => {
-    if (!editor) return
-    const { state } = editor
-    const { from, to } = state.selection
-    const text = state.doc.textBetween(from, to, ' ')
-    if (text) {
-      await navigator.clipboard.writeText(text)
-      editor.chain().focus().deleteRange({ from, to }).run()
+    const activeMathField = contextMenuMathFieldRef.current;
+    if (contextMenu.isMath) {
+      if (activeMathField) {
+        const activeEl = contextMenuMathFieldTextareaRef.current;
+        if (activeEl && typeof activeEl.focus === 'function') {
+          activeEl.focus();
+          document.execCommand('cut');
+          return;
+        }
+      }
+      // Confirmed mode: Focus editor (which selects the KaTeX block node) and run native cut
+      if (editor) {
+        editor.commands.focus();
+        document.execCommand('cut');
+      }
+      return;
+    }
+
+    if (editor) {
+      editor.commands.focus();
+      document.execCommand('cut');
     }
   }
 
   const handleEditorPaste = async () => {
+    const activeMathField = contextMenuMathFieldRef.current;
+    if (contextMenu.isMath && activeMathField) {
+      try {
+        const text = await navigator.clipboard.readText()
+        if (text) {
+          activeMathField.write(text);
+          const activeEl = contextMenuMathFieldTextareaRef.current;
+          if (activeEl && typeof activeEl.focus === 'function') {
+            activeEl.focus();
+          }
+        }
+      } catch (err) {
+        console.error('Failed to paste to MathQuill:', err)
+      }
+      return;
+    }
+
     if (!editor) return
     try {
+      // Try to read HTML from clipboard to preserve rich equations and formatting
+      const clipboardItems = await navigator.clipboard.read();
+      for (const item of clipboardItems) {
+        if (item.types.includes('text/html')) {
+          const blob = await item.getType('text/html');
+          const htmlText = await blob.text();
+          editor.chain().focus().insertContent(htmlText).run();
+          return;
+        }
+      }
+      // Fallback: Read plain text
       const text = await navigator.clipboard.readText()
       if (text) {
         editor.chain().focus().insertContent(text).run()
       }
     } catch (err) {
       console.error('Failed to paste:', err)
+      // Standard fallback
+      try {
+        const text = await navigator.clipboard.readText()
+        if (text) {
+          editor.chain().focus().insertContent(text).run()
+        }
+      } catch (e) { }
+    }
+  }
+
+  const handleSelectAll = () => {
+    const activeMathField = contextMenuMathFieldRef.current;
+    if (contextMenu.isMath && activeMathField) {
+      activeMathField.select();
+      const activeEl = contextMenuMathFieldTextareaRef.current;
+      if (activeEl && typeof activeEl.focus === 'function') {
+        activeEl.focus();
+      }
+      return;
+    }
+    if (editor) {
+      editor.chain().focus().selectAll().run();
     }
   }
 
   const bringShapeToFront = (id) => {
+    pushCanvasHistory()
     setShapes(prev => {
       const target = prev.find(s => s.id === id)
       if (!target) return prev
@@ -1302,6 +1789,7 @@ export default function App() {
   }
 
   const sendShapeToBack = (id) => {
+    pushCanvasHistory()
     setShapes(prev => {
       const target = prev.find(s => s.id === id)
       if (!target) return prev
@@ -1310,6 +1798,7 @@ export default function App() {
   }
 
   const bringImageToFront = (id) => {
+    pushCanvasHistory()
     setInsertedImages(prev => {
       const target = prev.find(img => img.id === id)
       if (!target) return prev
@@ -1318,6 +1807,7 @@ export default function App() {
   }
 
   const sendImageToBack = (id) => {
+    pushCanvasHistory()
     setInsertedImages(prev => {
       const target = prev.find(img => img.id === id)
       if (!target) return prev
@@ -1354,8 +1844,8 @@ export default function App() {
       const cropW = img.w - left - right;
       const cropH = img.h - top - bottom;
       if (cropW <= 0 || cropH <= 0) {
-         setCropState(null);
-         return;
+        setCropState(null);
+        return;
       }
       canvas.width = cropW * scaleX;
       canvas.height = cropH * scaleY;
@@ -1365,6 +1855,7 @@ export default function App() {
         0, 0, canvas.width, canvas.height
       );
       const newSrc = canvas.toDataURL('image/png');
+      pushCanvasHistory()
       setInsertedImages(prev => prev.map(i => {
         if (i.id !== img.id) return i;
         return { ...i, src: newSrc, x: i.x + left, y: i.y + top, w: cropW, h: cropH };
@@ -1377,6 +1868,7 @@ export default function App() {
   const renderEditorMenu = () => {
     const activeEditor = contextMenu.editorInstance || editor
     if (!activeEditor) return null
+    const isMathFocused = !!contextMenu.isMath;
     return (
       <>
         <button className="ctx-item" onClick={() => { handleEditorCut(); closeCtx(); }}>
@@ -1395,18 +1887,22 @@ export default function App() {
           <span className="ctx-label">Paste without formatting</span>
           <span className="ctx-shortcut">Ctrl+Shift+V</span>
         </button>
+        {!isMathFocused && (
+          <>
+            <div className="ctx-separator" />
+            <button className={`ctx-item ${activeEditor.isActive('bold') ? 'is-active' : ''}`} onClick={() => { activeEditor.chain().focus().toggleBold().run(); closeCtx(); }}>
+              <span className="ctx-label" style={{ fontWeight: 'bold' }}>Bold</span>
+            </button>
+            <button className={`ctx-item ${activeEditor.isActive('italic') ? 'is-active' : ''}`} onClick={() => { activeEditor.chain().focus().toggleItalic().run(); closeCtx(); }}>
+              <span className="ctx-label" style={{ fontStyle: 'italic' }}>Italic</span>
+            </button>
+            <button className={`ctx-item ${activeEditor.isActive('customUnderline') ? 'is-active' : ''}`} onClick={() => { activeEditor.chain().focus().toggleMark('customUnderline').run(); closeCtx(); }}>
+              <span className="ctx-label" style={{ textDecoration: 'underline' }}>Underline</span>
+            </button>
+          </>
+        )}
         <div className="ctx-separator" />
-        <button className={`ctx-item ${activeEditor.isActive('bold') ? 'is-active' : ''}`} onClick={() => { activeEditor.chain().focus().toggleBold().run(); closeCtx(); }}>
-          <span className="ctx-label" style={{ fontWeight: 'bold' }}>Bold</span>
-        </button>
-        <button className={`ctx-item ${activeEditor.isActive('italic') ? 'is-active' : ''}`} onClick={() => { activeEditor.chain().focus().toggleItalic().run(); closeCtx(); }}>
-          <span className="ctx-label" style={{ fontStyle: 'italic' }}>Italic</span>
-        </button>
-        <button className={`ctx-item ${activeEditor.isActive('customUnderline') ? 'is-active' : ''}`} onClick={() => { activeEditor.chain().focus().toggleMark('customUnderline').run(); closeCtx(); }}>
-          <span className="ctx-label" style={{ textDecoration: 'underline' }}>Underline</span>
-        </button>
-        <div className="ctx-separator" />
-        <button className="ctx-item" onClick={() => { activeEditor.chain().focus().selectAll().run(); closeCtx(); }}>
+        <button className="ctx-item" onClick={() => { handleSelectAll(); closeCtx(); }}>
           <span className="ctx-label">Select All</span>
           <span className="ctx-shortcut">Ctrl+A</span>
         </button>
@@ -1424,7 +1920,7 @@ export default function App() {
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <button
               className={`ctx-width-btn ${shape.fill === 'transparent' ? 'is-active' : ''}`}
-              onClick={() => setShapes(prev => prev.map(s => s.id === shape.id ? { ...s, fill: 'transparent' } : s))}
+              onClick={() => { pushCanvasHistory(); setShapes(prev => prev.map(s => s.id === shape.id ? { ...s, fill: 'transparent' } : s)) }}
             >
               No Fill
             </button>
@@ -1434,6 +1930,7 @@ export default function App() {
                 value={shape.fill === 'transparent' || shape.fill.startsWith('rgba') ? '#3b82f6' : shape.fill}
                 onChange={(e) => {
                   const val = e.target.value
+                  pushCanvasHistory()
                   setShapes(prev => prev.map(s => s.id === shape.id ? { ...s, fill: val } : s))
                 }}
               />
@@ -1445,7 +1942,7 @@ export default function App() {
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <button
               className={`ctx-width-btn ${shape.stroke === 'transparent' || shape.strokeWidth === 0 ? 'is-active' : ''}`}
-              onClick={() => setShapes(prev => prev.map(s => s.id === shape.id ? { ...s, stroke: 'transparent', strokeWidth: 0 } : s))}
+              onClick={() => { pushCanvasHistory(); setShapes(prev => prev.map(s => s.id === shape.id ? { ...s, stroke: 'transparent', strokeWidth: 0 } : s)) }}
             >
               No Outline
             </button>
@@ -1455,6 +1952,7 @@ export default function App() {
                 value={shape.stroke === 'transparent' ? '#1d4ed8' : shape.stroke}
                 onChange={(e) => {
                   const val = e.target.value
+                  pushCanvasHistory()
                   setShapes(prev => prev.map(s => s.id === shape.id ? { ...s, stroke: val, strokeWidth: shape.strokeWidth === 0 ? 2 : (shape.strokeWidth || 2) } : s))
                 }}
               />
@@ -1469,6 +1967,7 @@ export default function App() {
                 key={w}
                 className={`ctx-width-btn ${shape.strokeWidth === w || (!shape.strokeWidth && w === (shape.type === 'line' ? 3 : 2)) ? 'is-active' : ''}`}
                 onClick={() => {
+                  pushCanvasHistory()
                   setShapes(prev => prev.map(s => s.id === shape.id ? { ...s, strokeWidth: w } : s))
                 }}
               >
@@ -1486,6 +1985,7 @@ export default function App() {
         </button>
         <div className="ctx-separator" />
         <button className="ctx-item ctx-danger" onClick={() => {
+          pushCanvasHistory()
           setShapes(prev => prev.filter(s => s.id !== shape.id))
           setActiveShapeId(null)
           closeCtx()
@@ -1516,6 +2016,7 @@ export default function App() {
         </button>
         <div className="ctx-separator" />
         <button className="ctx-item ctx-danger" onClick={() => {
+          pushCanvasHistory()
           setInsertedImages(prev => prev.filter(i => i.id !== img.id))
           setActiveImageId(null)
           closeCtx()
@@ -1535,6 +2036,7 @@ export default function App() {
         if (!imageType) continue
         const blob = await item.getType(imageType)
         const url = URL.createObjectURL(blob)
+        pushCanvasHistory()
         setInsertedImages(prev => [...prev, { id: `img-${Date.now()}`, src: url, x: 120, y: 120, w: 220, h: 150 }])
         break
       }
@@ -1547,9 +2049,26 @@ export default function App() {
     const handleMove = (e) => {
       const st = drawStateRef.current
       if (!st?.wrapperRect) return
-      const x = e.clientX - st.wrapperRect.left
-      const y = e.clientY - st.wrapperRect.top
-      setShapes(prev => prev.map(s => s.id === st.shapeId ? { ...s, w: x - st.startX, h: y - st.startY } : s))
+      const x = (e.clientX - st.wrapperRect.left) / (zoomLevel / 100)
+      const y = (e.clientY - st.wrapperRect.top) / (zoomLevel / 100)
+      let w = x - st.startX
+      let h = y - st.startY
+
+      if (e.shiftKey) {
+        if (st.shapeType === 'line') {
+          if (Math.abs(w) > Math.abs(h)) {
+            h = 0
+          } else {
+            w = 0
+          }
+        } else {
+          const size = Math.max(Math.abs(w), Math.abs(h))
+          w = w < 0 ? -size : size
+          h = h < 0 ? -size : size
+        }
+      }
+
+      setShapes(prev => prev.map(s => s.id === st.shapeId ? { ...s, w, h } : s))
     }
     const handleUp = () => {
       drawStateRef.current = null
@@ -1561,25 +2080,65 @@ export default function App() {
       window.removeEventListener('mousemove', handleMove)
       window.removeEventListener('mouseup', handleUp)
     }
-  }, [])
+  }, [zoomLevel])
 
   useEffect(() => {
+    const calculateResize = (st, isImage, dx, dy, shiftKey) => {
+      let newW = st.startW;
+      let newH = st.startH;
+
+      if (st.handle.includes('e')) newW = st.startW + dx;
+      if (st.handle.includes('w')) newW = st.startW - dx;
+      if (st.handle.includes('s')) newH = st.startH + dy;
+      if (st.handle.includes('n')) newH = st.startH - dy;
+
+      if (shiftKey && st.startH !== 0 && st.startW !== 0) {
+        const ratio = Math.abs(st.startW / st.startH);
+        if (st.handle === 'e' || st.handle === 'w') {
+          newH = Math.sign(st.startH) * (Math.abs(newW) / ratio);
+        } else if (st.handle === 'n' || st.handle === 's') {
+          newW = Math.sign(st.startW) * (Math.abs(newH) * ratio);
+        } else {
+          if (Math.abs(newW - st.startW) > Math.abs(newH - st.startH)) {
+            newH = Math.sign(st.startH) * (Math.abs(newW) / ratio);
+          } else {
+            newW = Math.sign(st.startW) * (Math.abs(newH) * ratio);
+          }
+        }
+      }
+
+      if (isImage) {
+        newW = Math.max(20, newW);
+        newH = Math.max(20, newH);
+      }
+
+      const next = { w: newW, h: newH, x: st.startX, y: st.startY };
+      if (st.handle.includes('w')) next.x = st.startX + st.startW - newW;
+      if (st.handle.includes('n')) next.y = st.startY + st.startH - newH;
+
+      return next;
+    };
+
     const handleMove = (e) => {
       const st = dragShapeRef.current
       if (!st) return
-      const dx = e.clientX - st.startClientX
-      const dy = e.clientY - st.startClientY
+      let dx = (e.clientX - st.startClientX) / (zoomLevel / 100)
+      let dy = (e.clientY - st.startClientY) / (zoomLevel / 100)
+
+      if (e.shiftKey && st.mode === 'move') {
+        if (Math.abs(dx) > Math.abs(dy)) {
+          dy = 0
+        } else {
+          dx = 0
+        }
+      }
+
       if (st.targetType === 'shape') {
         setShapes(prev => prev.map(s => {
           if (s.id !== st.shapeId) return s
           if (st.mode === 'move') return { ...s, x: st.startX + dx, y: st.startY + dy }
           if (st.mode === 'resize') {
-            const next = { ...s }
-            if (st.handle.includes('e')) next.w = st.startW + dx
-            if (st.handle.includes('s')) next.h = st.startH + dy
-            if (st.handle.includes('w')) { next.x = st.startX + dx; next.w = st.startW - dx }
-            if (st.handle.includes('n')) { next.y = st.startY + dy; next.h = st.startH - dy }
-            return next
+            return { ...s, ...calculateResize(st, false, dx, dy, e.shiftKey) }
           }
           return s
         }))
@@ -1589,14 +2148,7 @@ export default function App() {
           if (img.id !== st.imageId) return img
           if (st.mode === 'move') return { ...img, x: st.startX + dx, y: st.startY + dy }
           if (st.mode === 'resize') {
-            const next = { ...img }
-            if (st.handle.includes('e')) next.w = st.startW + dx
-            if (st.handle.includes('s')) next.h = st.startH + dy
-            if (st.handle.includes('w')) { next.x = st.startX + dx; next.w = st.startW - dx }
-            if (st.handle.includes('n')) { next.y = st.startY + dy; next.h = st.startH - dy }
-            next.w = Math.max(20, next.w)
-            next.h = Math.max(20, next.h)
-            return next
+            return { ...img, ...calculateResize(st, true, dx, dy, e.shiftKey) }
           }
           return img
         }))
@@ -1620,7 +2172,7 @@ export default function App() {
       window.removeEventListener('mousemove', handleMove)
       window.removeEventListener('mouseup', handleUp)
     }
-  }, [])
+  }, [zoomLevel])
 
   useEffect(() => {
     const handleKeyDown = async (e) => {
@@ -1632,12 +2184,14 @@ export default function App() {
       if ((e.key === 'Delete' || e.key === 'Backspace') && !cmdOrCtrl) {
         if (activeImageId) {
           e.preventDefault();
+          pushCanvasHistory()
           setInsertedImages(prev => prev.filter(img => img.id !== activeImageId));
           setActiveImageId(null);
           return;
         }
         if (activeShapeId) {
           e.preventDefault();
+          pushCanvasHistory()
           setShapes(prev => prev.filter(s => s.id !== activeShapeId));
           setActiveShapeId(null);
           return;
@@ -1645,57 +2199,55 @@ export default function App() {
       }
 
       if (cmdOrCtrl && e.key.toLowerCase() === 'z' && !e.shiftKey) {
-        if (editor && editor.can().undo()) {
-           editor.chain().focus().undo().run();
-        } else {
-           if (shapes.length > 0) {
-              setShapes(prev => prev.slice(0, -1));
-              setActiveShapeId(null);
-           } else if (insertedImages.length > 0) {
-              setInsertedImages(prev => prev.slice(0, -1));
-              setActiveImageId(null);
-           }
-        }
         e.preventDefault();
+        performUndo();
+        return;
+      }
+
+      if ((cmdOrCtrl && e.key.toLowerCase() === 'y') || (cmdOrCtrl && e.shiftKey && e.key.toLowerCase() === 'z')) {
+        e.preventDefault();
+        performRedo();
         return;
       }
 
       if (cmdOrCtrl && e.key.toLowerCase() === 'c') {
         if (activeShapeId) {
-           const shape = shapes.find(s => s.id === activeShapeId);
-           if (shape) {
-             const copyStr = JSON.stringify({ type: 'shape-copy', data: shape });
-             await navigator.clipboard.writeText(copyStr).catch(()=>null);
-           }
+          const shape = shapes.find(s => s.id === activeShapeId);
+          if (shape) {
+            const copyStr = JSON.stringify({ type: 'shape-copy', data: shape });
+            await navigator.clipboard.writeText(copyStr).catch(() => null);
+          }
         } else if (activeImageId) {
-           const img = insertedImages.find(i => i.id === activeImageId);
-           if (img) {
-             const copyStr = JSON.stringify({ type: 'image-copy', data: img });
-             await navigator.clipboard.writeText(copyStr).catch(()=>null);
-           }
+          const img = insertedImages.find(i => i.id === activeImageId);
+          if (img) {
+            const copyStr = JSON.stringify({ type: 'image-copy', data: img });
+            await navigator.clipboard.writeText(copyStr).catch(() => null);
+          }
         }
       }
 
       if (cmdOrCtrl && e.key.toLowerCase() === 'v') {
-         try {
-           const text = await navigator.clipboard.readText();
-           if (text && (text.includes('shape-copy') || text.includes('image-copy'))) {
-              const parsed = JSON.parse(text);
-              if (parsed.type === 'shape-copy') {
-                 e.preventDefault();
-                 const newShape = { ...parsed.data, id: `shape-${Date.now()}`, x: parsed.data.x + 20, y: parsed.data.y + 20 };
-                 setShapes(prev => [...prev, newShape]);
-                 setActiveShapeId(newShape.id);
-                 return;
-              } else if (parsed.type === 'image-copy') {
-                 e.preventDefault();
-                 const newImg = { ...parsed.data, id: `img-${Date.now()}`, x: parsed.data.x + 20, y: parsed.data.y + 20 };
-                 setInsertedImages(prev => [...prev, newImg]);
-                 setActiveImageId(newImg.id);
-                 return;
-              }
-           }
-         } catch(err) {}
+        try {
+          const text = await navigator.clipboard.readText();
+          if (text && (text.includes('shape-copy') || text.includes('image-copy'))) {
+            const parsed = JSON.parse(text);
+            if (parsed.type === 'shape-copy') {
+              e.preventDefault();
+              const newShape = { ...parsed.data, id: `shape-${Date.now()}`, x: parsed.data.x + 20, y: parsed.data.y + 20 };
+              pushCanvasHistory()
+              setShapes(prev => [...prev, newShape]);
+              setActiveShapeId(newShape.id);
+              return;
+            } else if (parsed.type === 'image-copy') {
+              e.preventDefault();
+              const newImg = { ...parsed.data, id: `img-${Date.now()}`, x: parsed.data.x + 20, y: parsed.data.y + 20 };
+              pushCanvasHistory()
+              setInsertedImages(prev => [...prev, newImg]);
+              setActiveImageId(newImg.id);
+              return;
+            }
+          }
+        } catch (err) { }
       }
     }
     window.addEventListener('keydown', handleKeyDown)
@@ -1812,10 +2364,15 @@ export default function App() {
     return ticks
   }
 
-  // Synchronize scrollTop with window scroll
+  // Synchronize scrollTop with window scroll, and dismiss all floating menus on scroll
   useEffect(() => {
     const handleScroll = () => {
       setScrollTop(window.scrollY || document.documentElement.scrollTop)
+      // Dismiss any open floating menus so they don't drift from their anchors
+      setContextMenu(prev => prev.open ? { ...prev, open: false } : prev)
+      setIsFontSizeDropdownOpen(false)
+      setIsImageMenuOpen(false)
+      setIsShapesMenuOpen(false)
     }
     window.addEventListener('scroll', handleScroll, { passive: true })
     return () => {
@@ -1830,26 +2387,26 @@ export default function App() {
         isRestoringRef.current = true;
         const list = await listWorkspacesFromDB();
         setWorkspacesList(list);
-        
+
         let activeId = localStorage.getItem(META_KEY);
         let workspace = null;
-        
+
         if (activeId) {
           workspace = await loadWorkspaceFromDB(activeId);
         }
-        
+
         if (!workspace && list.length > 0) {
           activeId = list[0].id;
           workspace = await loadWorkspaceFromDB(activeId);
           setCurrentWorkspaceId(activeId);
         }
-        
+
         if (workspace) {
           setCurrentWorkspaceId(workspace.id);
           setWorkspaceTitle(workspace.title || 'Untitled Document');
           setShapes(workspace.shapes || []);
           setInsertedImages(workspace.insertedImages || []);
-          
+
           const cleanedDoc = cleanDocumentNode(workspace.pages);
           if (Array.isArray(cleanedDoc) && cleanedDoc.length > 0) {
             setPages(cleanedDoc);
@@ -1925,22 +2482,28 @@ export default function App() {
       window.removeEventListener('mousemove', handleMove)
       window.removeEventListener('mouseup', handleUp)
     }
-  }, [draggingTabIndex, currentTabStops, editor])
+  }, [draggingTabIndex, currentTabStops, editor, zoomLevel])
 
   // 10. 30-Second Interval Backup Auto-save
   useEffect(() => {
     const interval = setInterval(() => {
       if (!isRestoringRef.current) {
-         triggerAutoSave();
+        triggerAutoSave();
       }
     }, 30000)
     return () => clearInterval(interval)
   }, [])
 
+  const canUndo = unifiedTimeline.length > 0 || !!(editor && editor.can?.()?.undo?.());
+  const canRedo = unifiedRedoTimeline.length > 0 || !!(editor && editor.can?.()?.redo?.());
+
+  const hasActiveCanvas = !!(activeShapeId || activeImageId);
+  window.hasActiveCanvas = hasActiveCanvas;
+
   const allFonts = [...DEFAULT_FONTS, ...importedFonts]
 
   return (
-    <div className="math-app" onClick={() => shapeContextMenu.open && setShapeContextMenu({ open: false, x: 0, y: 0, targetId: null, targetType: null })}>
+    <div className={`math-app ${hasActiveCanvas ? 'has-active-canvas' : ''}`} onClick={() => shapeContextMenu.open && setShapeContextMenu({ open: false, x: 0, y: 0, targetId: null, targetType: null })}>
       {/* Unified Single-Row High-Usability Toolbar */}
       {editor && (
         <div className="formatting-toolbar-full unified-single-row">
@@ -2018,740 +2581,631 @@ export default function App() {
             className="toolbar-controls-row tab-content-animate"
             style={{
               display: 'flex',
-              alignItems: 'center',
+              alignItems: 'stretch',
               justifyContent: 'flex-start',
               position: 'relative',
-              height: '64px',
-              padding: '4px 10px',
-              gap: '12px',
+              height: '88px',
+              padding: '0px',
+              gap: '0px',
               boxSizing: 'border-box',
               width: '100%',
               overflow: 'visible',
-              whiteSpace: 'nowrap'
+              whiteSpace: 'nowrap',
+              background: '#f8fafc',
+              borderBottom: '1px solid #d1d5db'
             }}
           >
-            {/* File Tab Controls */}
-            <div className="toolbar-group" style={{ display: activeRibbonTab === 'file' ? 'flex' : 'none', alignItems: 'center', gap: '10px' }}>
-              <button
-                onClick={handleNewWorkspace}
-                className="btn-image-import"
-                style={{
-                  backgroundColor: '#2563eb',
-                  borderColor: '#1d4ed8',
-                  color: '#fff',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  height: '36px',
-                  padding: '0 14px',
-                  fontSize: '13px',
-                  borderRadius: '5px'
-                }}
-                title="Create a completely new workspace document"
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-                  <polyline points="14 2 14 8 20 8"></polyline>
-                  <line x1="12" y1="18" x2="12" y2="12"></line>
-                  <line x1="9" y1="15" x2="15" y2="15"></line>
-                </svg>
-                <span>New Document</span>
-              </button>
+            {/* 1. FILE TAB PANELS */}
+            {activeRibbonTab === 'file' && (
+              <div className="ribbon-panel">
+                <div className="ribbon-panel-content">
+                  <button
+                    onClick={handleNewWorkspace}
+                    className="btn-image-import"
+                    style={{
+                      backgroundColor: '#2563eb',
+                      borderColor: '#1d4ed8',
+                      color: '#fff',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      height: '32px',
+                      padding: '0 12px',
+                      fontSize: '12px',
+                      borderRadius: '4px',
+                      fontWeight: '600'
+                    }}
+                    title="Create a completely new workspace document"
+                  >
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                      <polyline points="14 2 14 8 20 8"></polyline>
+                      <line x1="12" y1="18" x2="12" y2="12"></line>
+                      <line x1="9" y1="15" x2="15" y2="15"></line>
+                    </svg>
+                    <span>New Document</span>
+                  </button>
 
-              <div className="toolbar-divider" />
+                  <div className="toolbar-divider" />
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <span style={{ fontSize: '13px', fontWeight: '600', color: '#4b5563' }}>Title:</span>
-                <input
-                  type="text"
-                  value={workspaceTitle}
-                  onChange={(e) => setWorkspaceTitle(e.target.value)}
-                  className="input-font-name"
-                  style={{ width: '160px', height: '36px', boxSizing: 'border-box', fontSize: '13px', padding: '0 8px' }}
-                  placeholder="Document Title"
-                />
-              </div>
-
-              <div className="toolbar-divider" />
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <span style={{ fontSize: '13px', fontWeight: '600', color: '#4b5563' }}>Open:</span>
-                <select
-                  value={currentWorkspaceId}
-                  onChange={(e) => switchWorkspace(e.target.value)}
-                  className="select-format"
-                  style={{ width: '170px', height: '36px', minHeight: '36px', boxSizing: 'border-box', padding: '0 8px', fontSize: '13px' }}
-                >
-                  {workspacesList.map(ws => (
-                    <option key={ws.id} value={ws.id}>{ws.title || 'Untitled Document'}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="toolbar-divider" />
-
-              <button
-                onClick={deleteCurrentWorkspace}
-                className="btn-image-import"
-                style={{
-                  backgroundColor: '#ef4444',
-                  borderColor: '#dc2626',
-                  color: '#fff',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  height: '36px',
-                  padding: '0 14px',
-                  fontSize: '13px',
-                  borderRadius: '5px'
-                }}
-                disabled={workspacesList.length <= 1}
-                title="Delete the currently selected workspace document permanently"
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                  <polyline points="3 6 5 6 21 6"></polyline>
-                  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-                  <line x1="10" y1="11" x2="10" y2="17"></line>
-                  <line x1="14" y1="11" x2="14" y2="17"></line>
-                </svg>
-                <span>Delete</span>
-              </button>
-            </div>
-
-            {/* Group 0: Undo, Redo */}
-            <div className="toolbar-group" style={{ display: activeRibbonTab === 'home' ? 'flex' : 'none' }}>
-              <button
-                onClick={() => editor?.chain()?.focus()?.undo()?.run()}
-                disabled={!editor?.can?.()?.undo?.()}
-                className="btn-format"
-                title="Undo (Ctrl+Z)"
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M3 7v6h6" />
-                  <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13" />
-                </svg>
-              </button>
-              <button
-                onClick={() => editor?.chain()?.focus()?.redo()?.run()}
-                disabled={!editor?.can?.()?.redo?.()}
-                className="btn-format"
-                title="Redo (Ctrl+Y)"
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M21 7v6h-6" />
-                  <path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7" />
-                </svg>
-              </button>
-            </div>
-
-            <div className="toolbar-divider" style={{ display: activeRibbonTab === 'home' ? 'block' : 'none' }} />
-
-            {/* Group 1: Bold, Italic, Underline, Strikethrough */}
-            <div className="toolbar-group" style={{ display: activeRibbonTab === 'home' ? 'flex' : 'none' }}>
-              <button
-                onClick={() => editor.chain().focus().toggleBold().run()}
-                className={`btn-format ${editor.isActive('bold') ? 'is-active' : ''}`}
-                title="Bold"
-              >
-                <b>B</b>
-              </button>
-              <button
-                onClick={() => editor.chain().focus().toggleItalic().run()}
-                className={`btn-format ${editor.isActive('italic') ? 'is-active' : ''}`}
-                title="Italic"
-              >
-                <i>I</i>
-              </button>
-              <button
-                onClick={() => editor.chain().focus().toggleMark('customUnderline').run()}
-                className={`btn-format ${editor.isActive('customUnderline') ? 'is-active' : ''}`}
-                title="Underline"
-              >
-                <u>U</u>
-              </button>
-              <button
-                onClick={() => editor.chain().focus().toggleStrike().run()}
-                className={`btn-format ${editor.isActive('strike') ? 'is-active' : ''}`}
-                title="Strikethrough"
-              >
-                <s>S</s>
-              </button>
-            </div>
-
-            <div className="toolbar-divider" style={{ display: activeRibbonTab === 'home' ? 'block' : 'none' }} />
-
-            {/* Group 2: Font Family Dropdown & Google Font Loader */}
-            <div className="toolbar-group" style={{ display: activeRibbonTab === 'home' ? 'flex' : 'none' }}>
-              <select
-                value={editor.getAttributes('fontFamily').font || ''}
-                onChange={(e) => {
-                  const font = e.target.value
-                  if (font === '') {
-                    editor.chain().focus().unsetFontFamily().run()
-                  } else {
-                    editor.chain().focus().setFontFamily(font).run()
-                  }
-                }}
-                className="select-format font-family-select"
-                title="Font Family"
-              >
-                <option value="">Default Font</option>
-                {allFonts.map(f => (
-                  <option key={f} value={f}>{f}</option>
-                ))}
-              </select>
-
-              <div className="font-import-wrapper" style={{ display: 'none' }}>
-                {showFontInput ? (
-                  <div className="font-input-popover">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <span style={{ fontSize: '12px', fontWeight: '600', color: '#4b5563' }}>Title:</span>
                     <input
                       type="text"
-                      placeholder="Search Google Font..."
-                      value={importFontName}
-                      onChange={(e) => setImportFontName(e.target.value)}
+                      value={workspaceTitle}
+                      onChange={(e) => setWorkspaceTitle(e.target.value)}
                       className="input-font-name"
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') handleLoadFont()
-                      }}
-                      autoFocus
+                      style={{ width: '150px', height: '32px', boxSizing: 'border-box', fontSize: '12px', padding: '0 8px' }}
+                      placeholder="Document Title"
                     />
-                    <button onClick={handleLoadFont} className="btn-load-font">Load</button>
-                    <button onClick={() => setShowFontInput(false)} className="btn-cancel-font">×</button>
                   </div>
-                ) : (
+
+                  <div className="toolbar-divider" />
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <span style={{ fontSize: '12px', fontWeight: '600', color: '#4b5563' }}>Open:</span>
+                    <select
+                      value={currentWorkspaceId}
+                      onChange={(e) => switchWorkspace(e.target.value)}
+                      className="select-format"
+                      style={{ width: '160px', height: '32px', minHeight: '32px', boxSizing: 'border-box', padding: '0 6px', fontSize: '12px' }}
+                    >
+                      {workspacesList.map(ws => (
+                        <option key={ws.id} value={ws.id}>{ws.title || 'Untitled Document'}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="toolbar-divider" />
+
                   <button
-                    onClick={() => setShowFontInput(true)}
-                    className="btn-format font-import-trigger"
-                    title="Import Google Font dynamically"
+                    onClick={deleteCurrentWorkspace}
+                    className="btn-image-import"
+                    style={{
+                      backgroundColor: '#ef4444',
+                      borderColor: '#dc2626',
+                      color: '#fff',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      height: '32px',
+                      padding: '0 12px',
+                      fontSize: '12px',
+                      borderRadius: '4px',
+                      fontWeight: '600'
+                    }}
+                    disabled={workspacesList.length <= 1}
+                    title="Delete the currently selected workspace document permanently"
                   >
-                    + Font
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                      <polyline points="3 6 5 6 21 6"></polyline>
+                      <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                      <line x1="10" y1="11" x2="10" y2="17"></line>
+                      <line x1="14" y1="11" x2="14" y2="17"></line>
+                    </svg>
+                    <span>Delete</span>
                   </button>
-                )}
+                </div>
+                <div className="ribbon-panel-label">Document Management</div>
               </div>
-            </div>
+            )}
 
-            <div className="toolbar-divider" style={{ display: activeRibbonTab === 'home' ? 'block' : 'none' }} />
-
-            {/* Group 3: Text Color, Highlight Color */}
-            <div className="toolbar-group" style={{ display: activeRibbonTab === 'home' ? 'flex' : 'none' }}>
-              <div className="picker-wrapper">
-                <button
-                  className="btn-picker"
-                  type="button"
-                  title="Text Color"
-                  onClick={(e) => handleToggleColorPicker(e, 'text')}
-                >
-                  <span className="color-indicator" style={{ backgroundColor: editor.getAttributes('textColor').color || '#000000' }} />
-                  <span style={{ fontWeight: 'bold' }}>A</span>
-                </button>
-                {activeColorPicker === 'text' && (
-                  <div
-                    className="color-dropdown"
-                    style={{
-                      position: 'fixed',
-                      top: `${pickerPosition.top}px`,
-                      left: `${pickerPosition.left}px`,
-                      display: 'grid',
-                      zIndex: 9999
-                    }}
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    {Object.entries(TEXT_COLORS).map(([name, hex]) => (
-                      <button
-                        key={name}
-                        type="button"
-                        onClick={() => {
-                          editor.chain().focus().setTextColor(hex).run()
-                          setActiveColorPicker(null)
-                        }}
-                        className="color-swatch"
-                        style={{ backgroundColor: hex }}
-                        title={name}
-                      />
-                    ))}
+            {/* 2. HOME TAB PANELS */}
+            {activeRibbonTab === 'home' && (
+              <>
+                {/* Panel 1: Undo/Redo */}
+                <div className="ribbon-panel">
+                  <div className="ribbon-panel-content">
                     <button
-                      type="button"
-                      onClick={() => {
-                        editor.chain().focus().unsetTextColor().run()
-                        setActiveColorPicker(null)
-                      }}
-                      className="clear-swatch"
+                      onClick={performUndo}
+                      disabled={!canUndo}
+                      className="btn-format"
+                      title="Undo (Ctrl+Z)"
                     >
-                      Reset
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M3 7v6h6" />
+                        <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13" />
+                      </svg>
+                    </button>
+                    <button
+                      onClick={performRedo}
+                      disabled={!canRedo}
+                      className="btn-format"
+                      title="Redo (Ctrl+Y)"
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M21 7v6h-6" />
+                        <path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7" />
+                      </svg>
                     </button>
                   </div>
-                )}
-              </div>
+                  <div className="ribbon-panel-label">Undo</div>
+                </div>
 
-              <div className="picker-wrapper">
-                <button
-                  className="btn-picker"
-                  type="button"
-                  title="Highlight Color"
-                  onClick={(e) => handleToggleColorPicker(e, 'highlight')}
-                >
-                  <span className="highlight-indicator" style={{ backgroundColor: editor.getAttributes('textHighlight').color || 'transparent' }} />
-                  <span style={{ fontWeight: 'bold' }}>H</span>
-                </button>
-                {activeColorPicker === 'highlight' && (
-                  <div
-                    className="color-dropdown"
-                    style={{
-                      position: 'fixed',
-                      top: `${pickerPosition.top}px`,
-                      left: `${pickerPosition.left}px`,
-                      display: 'grid',
-                      zIndex: 9999
-                    }}
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    {Object.entries(HIGHLIGHT_COLORS).map(([name, hex]) => (
+                {/* Panel 2: Font */}
+                <div className="ribbon-panel">
+                  <div className="ribbon-panel-content">
+                    {/* Basic styles */}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '3px' }}>
                       <button
-                        key={name}
-                        type="button"
-                        onClick={() => {
-                          editor.chain().focus().setTextHighlight(hex).run()
-                          setActiveColorPicker(null)
+                        onClick={() => editor.chain().focus().toggleBold().run()}
+                        className={`btn-format ${editor.isActive('bold') ? 'is-active' : ''}`}
+                        title="Bold"
+                      >
+                        <b>B</b>
+                      </button>
+                      <button
+                        onClick={() => editor.chain().focus().toggleItalic().run()}
+                        className={`btn-format ${editor.isActive('italic') ? 'is-active' : ''}`}
+                        title="Italic"
+                      >
+                        <i>I</i>
+                      </button>
+                      <button
+                        onClick={() => editor.chain().focus().toggleMark('customUnderline').run()}
+                        className={`btn-format ${editor.isActive('customUnderline') ? 'is-active' : ''}`}
+                        title="Underline"
+                      >
+                        <u>U</u>
+                      </button>
+                      <button
+                        onClick={() => editor.chain().focus().toggleStrike().run()}
+                        className={`btn-format ${editor.isActive('strike') ? 'is-active' : ''}`}
+                        title="Strikethrough"
+                      >
+                        <s>S</s>
+                      </button>
+                    </div>
+
+                    <div className="toolbar-divider" />
+
+                    {/* Font family and size */}
+                    <select
+                      value={currentFontFamily || ''}
+                      onChange={(e) => {
+                        const font = e.target.value
+                        setCurrentFontFamily(font)
+                        if (font === '') {
+                          editor.chain().focus().unsetFontFamily().run()
+                        } else {
+                          editor.chain().focus().setFontFamily(font).run()
+                        }
+                      }}
+                      className="select-format font-family-select"
+                      title="Font Family"
+                    >
+                      <option value="">EB Garamond (Default)</option>
+                      {allFonts.map(f => (
+                        <option key={f} value={f}>{f}</option>
+                      ))}
+                    </select>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px', position: 'relative' }} onClick={(e) => e.stopPropagation()}>
+                      <input
+                        type="text"
+                        className="select-format"
+                        value={fontSizeInputValue !== null ? fontSizeInputValue : currentFontSize}
+                        onFocus={() => setIsFontSizeDropdownOpen(true)}
+                        onClick={() => setIsFontSizeDropdownOpen(true)}
+                        onChange={(e) => setFontSizeInputValue(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            let val = parseInt(fontSizeInputValue);
+                            if (!isNaN(val)) {
+                              val = Math.max(1, Math.min(96, val));
+                              editor.chain().focus().setFontSize(`${val}px`).run();
+                              setCurrentFontSize(val);
+                              setFontSizeInputValue(null);
+                            }
+                            setIsFontSizeDropdownOpen(false);
+                          }
                         }}
-                        className="color-swatch"
-                        style={{ backgroundColor: hex }}
-                        title={name}
+                        onBlur={() => {
+                          setTimeout(() => setIsFontSizeDropdownOpen(false), 150);
+                        }}
+                        title="Font Size"
+                        style={{ width: '52px', height: '32px', textAlign: 'center', boxSizing: 'border-box', fontSize: '13px', padding: '0 4px' }}
                       />
-                    ))}
+                      {isFontSizeDropdownOpen && (
+                        <div className="dropdown-popover-animate" style={{ position: 'absolute', top: '36px', left: 0, width: '52px', background: '#fff', border: '1px solid #d1d5db', borderRadius: '4px', boxShadow: '0 4px 12px rgba(0,0,0,0.15)', zIndex: 1000, maxHeight: '200px', overflowY: 'auto' }}>
+                          {[8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 72].map(size => (
+                            <button
+                              key={size}
+                              type="button"
+                              onMouseDown={(e) => {
+                                e.preventDefault();
+                                editor.chain().focus().setFontSize(`${size}px`).run();
+                                setCurrentFontSize(size);
+                                setFontSizeInputValue(null);
+                                setIsFontSizeDropdownOpen(false);
+                              }}
+                              style={{ display: 'block', width: '100%', padding: '6px 0', border: 'none', background: 'transparent', textAlign: 'center', cursor: 'pointer', fontSize: '12px' }}
+                              onMouseEnter={e => e.currentTarget.style.background = '#f3f4f6'}
+                              onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+                            >
+                              {size}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
                     <button
                       type="button"
+                      className="btn-format"
                       onClick={() => {
-                        editor.chain().focus().unsetTextHighlight().run()
-                        setActiveColorPicker(null)
-                      }}
-                      className="clear-swatch"
-                    >
-                      Reset
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div className="toolbar-divider" style={{ display: activeRibbonTab === 'home' ? 'block' : 'none' }} />
-
-            {/* Group 4: Font Size dropdown & Heading style dropdown */}
-            <div className="toolbar-group" style={{ display: activeRibbonTab === 'home' ? 'flex' : 'none' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', position: 'relative' }} onClick={(e) => e.stopPropagation()}>
-                <input
-                  type="text"
-                  className="select-format"
-                  value={fontSizeInputValue !== null ? fontSizeInputValue : (editor.getAttributes('fontSize').size ? parseInt(editor.getAttributes('fontSize').size) : 16)}
-                  onFocus={() => setIsFontSizeDropdownOpen(true)}
-                  onClick={() => setIsFontSizeDropdownOpen(true)}
-                  onChange={(e) => setFontSizeInputValue(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      let val = parseInt(fontSizeInputValue);
-                      if (!isNaN(val)) {
-                        val = Math.max(1, Math.min(96, val));
+                        let val = currentFontSize || 16;
+                        val = Math.min(96, val + 1);
                         editor.chain().focus().setFontSize(`${val}px`).run();
-                        setFontSizeInputValue(null);
-                      }
-                      setIsFontSizeDropdownOpen(false);
-                    }
-                  }}
-                  onBlur={() => {
-                    // delay to allow click on dropdown items
-                    setTimeout(() => setIsFontSizeDropdownOpen(false), 150);
-                  }}
-                  title="Font Size"
-                  style={{ width: '60px', height: '40px', textAlign: 'center', boxSizing: 'border-box', fontSize: '13px', padding: '0 4px' }}
-                />
-                {isFontSizeDropdownOpen && (
-                  <div className="dropdown-popover-animate" style={{ position: 'absolute', top: '44px', left: 0, width: '60px', background: '#fff', border: '1px solid #d1d5db', borderRadius: '4px', boxShadow: '0 4px 12px rgba(0,0,0,0.15)', zIndex: 1000, maxHeight: '240px', overflowY: 'auto' }}>
-                    {[8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 72].map(size => (
-                      <button
-                        key={size}
-                        type="button"
-                        onMouseDown={(e) => {
-                          e.preventDefault(); // keep focus
-                          editor.chain().focus().setFontSize(`${size}px`).run();
-                          setFontSizeInputValue(null);
-                          setIsFontSizeDropdownOpen(false);
-                        }}
-                        style={{ display: 'block', width: '100%', padding: '6px 0', border: 'none', background: 'transparent', textAlign: 'center', cursor: 'pointer', fontSize: '13px' }}
-                        onMouseEnter={e => e.currentTarget.style.background = '#f3f4f6'}
-                        onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
-                      >
-                        {size}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
+                        setCurrentFontSize(val);
+                      }}
+                      title="Increase Font Size"
+                    >
+                      <span style={{ fontSize: '15px', fontWeight: 'bold' }}>A↑</span>
+                    </button>
 
-                <button
-                  type="button"
-                  className="btn-format"
-                  onClick={() => {
-                    let val = parseInt(editor.getAttributes('fontSize').size) || 16;
-                    val = Math.min(96, val + 1);
-                    editor.chain().focus().setFontSize(`${val}px`).run();
-                  }}
-                  title="Increase Font Size"
-                >
-                  <span style={{ fontSize: '24px', fontWeight: 'bold' }}>A<span style={{ fontSize: '16px', verticalAlign: 'top' }}>↑</span></span>
-                </button>
-
-                <button
-                  type="button"
-                  className="btn-format"
-                  onClick={() => {
-                    let val = parseInt(editor.getAttributes('fontSize').size) || 16;
-                    val = Math.max(1, val - 1);
-                    editor.chain().focus().setFontSize(`${val}px`).run();
-                  }}
-                  title="Decrease Font Size"
-                >
-                  <span style={{ fontSize: '18px', fontWeight: 'bold' }}>A<span style={{ fontSize: '12px', verticalAlign: 'top' }}>↓</span></span>
-                </button>
-                <select
-                  value={
-                    editor.isActive('heading', { level: 1 }) ? '1' :
-                      editor.isActive('heading', { level: 2 }) ? '2' :
-                        editor.isActive('heading', { level: 3 }) ? '3' : 'paragraph'
-                  }
-                  onChange={(e) => {
-                    const val = e.target.value
-                    if (val === 'paragraph') {
-                      editor.chain().focus().setParagraph().run()
-                    } else {
-                      editor.chain().focus().toggleHeading({ level: parseInt(val) }).run()
-                    }
-                  }}
-                  className="select-format heading-select"
-                  title="Heading Style"
-                  style={{ display: 'none' }}
-                >
-                  <option value="paragraph">Normal</option>
-                  <option value="1">H1</option>
-                  <option value="2">H2</option>
-                  <option value="3">H3</option>
-                </select>
-              </div>
-
-            <div className="toolbar-divider" style={{ display: activeRibbonTab === 'home' ? 'block' : 'none' }} />
-
-            {/* Group 5: Align Left, Center, Right */}
-            <div className="toolbar-group" style={{ display: activeRibbonTab === 'home' ? 'flex' : 'none' }}>
-              <button
-                onClick={() => editor.chain().focus().updateAttributes('paragraph', { align: 'left' }).updateAttributes('heading', { align: 'left' }).run()}
-                className={`btn-format ${editor.isActive('paragraph', { align: 'left' }) || editor.isActive('heading', { align: 'left' }) ? 'is-active' : ''}`}
-                title="Align Left"
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                  <line x1="17" y1="10" x2="3" y2="10"></line>
-                  <line x1="21" y1="6" x2="3" y2="6"></line>
-                  <line x1="21" y1="14" x2="3" y2="14"></line>
-                  <line x1="17" y1="18" x2="3" y2="18"></line>
-                </svg>
-              </button>
-              <button
-                onClick={() => editor.chain().focus().updateAttributes('paragraph', { align: 'center' }).updateAttributes('heading', { align: 'center' }).run()}
-                className={`btn-format ${editor.isActive('paragraph', { align: 'center' }) || editor.isActive('heading', { align: 'center' }) ? 'is-active' : ''}`}
-                title="Align Center"
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                  <line x1="18" y1="10" x2="6" y2="10"></line>
-                  <line x1="21" y1="6" x2="3" y2="6"></line>
-                  <line x1="21" y1="14" x2="3" y2="14"></line>
-                  <line x1="18" y1="18" x2="6" y2="18"></line>
-                </svg>
-              </button>
-              <button
-                onClick={() => editor.chain().focus().updateAttributes('paragraph', { align: 'right' }).updateAttributes('heading', { align: 'right' }).run()}
-                className={`btn-format ${editor.isActive('paragraph', { align: 'right' }) || editor.isActive('heading', { align: 'right' }) ? 'is-active' : ''}`}
-                title="Align Right"
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                  <line x1="21" y1="10" x2="7" y2="10"></line>
-                  <line x1="21" y1="6" x2="3" y2="6"></line>
-                  <line x1="21" y1="14" x2="3" y2="14"></line>
-                  <line x1="21" y1="18" x2="7" y2="18"></line>
-                </svg>
-              </button>
-            </div>
-
-            <div className="toolbar-divider" style={{ display: activeRibbonTab === 'home' ? 'block' : 'none' }} />
-
-            {/* Group 6: Bullet list, Numbered list */}
-            <div className="toolbar-group" style={{ display: activeRibbonTab === 'home' ? 'flex' : 'none' }}>
-              <button
-                onClick={() => editor.chain().focus().toggleBulletList().run()}
-                className={`btn-format ${editor.isActive('bulletList') ? 'is-active' : ''}`}
-                title="Bullet List"
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                  <line x1="9" y1="6" x2="20" y2="6"></line>
-                  <line x1="9" y1="12" x2="20" y2="12"></line>
-                  <line x1="9" y1="18" x2="20" y2="18"></line>
-                  <circle cx="4" cy="6" r="1.5"></circle>
-                  <circle cx="4" cy="12" r="1.5"></circle>
-                  <circle cx="4" cy="18" r="1.5"></circle>
-                </svg>
-              </button>
-              <button
-                onClick={() => editor.chain().focus().toggleOrderedList().run()}
-                className={`btn-format ${editor.isActive('orderedList') ? 'is-active' : ''}`}
-                title="Numbered List"
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                  <line x1="10" y1="6" x2="21" y2="6"></line>
-                  <line x1="10" y1="12" x2="21" y2="12"></line>
-                  <line x1="10" y1="18" x2="21" y2="18"></line>
-                  <path d="M4 6h1v4"></path>
-                  <path d="M4 10h2"></path>
-                  <path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"></path>
-                </svg>
-              </button>
-            </div>
-
-            <div className="toolbar-divider" style={{ display: activeRibbonTab === 'home' ? 'block' : 'none' }} />
-
-            {/* Group 8: Gemini Vision Importer Button */}
-            <div className="toolbar-group" style={{ display: activeRibbonTab === 'home' ? 'flex' : 'none' }}>
-              <button
-                onClick={togglePane}
-                className={`btn-image-import ${isPaneOpen ? 'is-active' : ''}`}
-                title="Import math equations from image via Gemini"
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="btn-icon">
-                  <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
-                  <circle cx="8.5" cy="8.5" r="1.5"></circle>
-                  <polyline points="21 15 16 10 5 21"></polyline>
-                </svg>
-                <span>Import from Image</span>
-              </button>
-            </div>
-
-            {/* Group 8.5: Page Management Button */}
-            <div className="toolbar-group" style={{ display: activeRibbonTab === 'insert' ? 'flex' : 'none' }}>
-              <button
-                onClick={handleAddPage}
-                className="btn-word-icon">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                  <polyline points="14 2 14 8 20 8" />
-                  <line x1="12" y1="11" x2="12" y2="17" />
-                  <line x1="9" y1="14" x2="15" y2="14" />
-                </svg>
-                <span>Add Page</span>
-              </button>
-            </div>
-
-            <div className="toolbar-divider" style={{ display: activeRibbonTab === 'insert' ? 'block' : 'none' }} />
-
-            <div className="toolbar-group" style={{ display: activeRibbonTab === 'insert' ? 'flex' : 'none' }}>
-              <div style={{ position: 'relative' }} onClick={(e) => e.stopPropagation()}>
-                <button
-                  onClick={() => {
-                    setIsShapesMenuOpen(false)
-                    setIsImageMenuOpen(prev => !prev)
-                  }}
-                  className="btn-word-icon"
-                  title="Insert image"
-                >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                    <rect x="3" y="3" width="18" height="18" rx="2" />
-                    <circle cx="8.5" cy="8.5" r="1.5" />
-                    <polyline points="21 15 16 10 5 21" />
-                  </svg>
-                  <span>Pictures</span>
-                </button>
-                {isImageMenuOpen && (
-                  <div className="dropdown-popover-animate" style={{ position: 'absolute', top: '56px', left: 0, background: '#fff', border: '1px solid #d1d5db', borderRadius: '4px', boxShadow: '0 8px 18px rgba(0,0,0,0.12)', minWidth: '180px', zIndex: 9999, padding: '4px', display: 'flex', flexDirection: 'column' }}>
                     <button
-                      className="dropdown-item-btn"
+                      type="button"
+                      className="btn-format"
                       onClick={() => {
-                        setIsImageMenuOpen(false)
-                        imageInsertInputRef.current?.click()
+                        let val = currentFontSize || 16;
+                        val = Math.max(1, val - 1);
+                        editor.chain().focus().setFontSize(`${val}px`).run();
+                        setCurrentFontSize(val);
                       }}
+                      title="Decrease Font Size"
                     >
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ pointerEvents: 'none' }}><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /></svg>
-                      <span style={{ pointerEvents: 'none' }}>From File...</span>
+                      <span style={{ fontSize: '12px', fontWeight: 'bold' }}>A↓</span>
+                    </button>
+
+                    <div className="toolbar-divider" />
+
+                    {/* Color pickers */}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                      <div className="picker-wrapper">
+                        <button
+                          className="btn-picker"
+                          type="button"
+                          title="Text Color"
+                          onClick={(e) => handleToggleColorPicker(e, 'text')}
+                        >
+                          <span className="color-indicator" style={{ backgroundColor: editor.getAttributes('textColor').color || '#000000' }} />
+                          <span style={{ fontWeight: 'bold' }}>A</span>
+                        </button>
+                        {activeColorPicker === 'text' && (
+                          <div
+                            className="color-dropdown"
+                            style={{
+                              position: 'fixed',
+                              top: `${pickerPosition.top}px`,
+                              left: `${pickerPosition.left}px`,
+                              display: 'grid',
+                              zIndex: 9999
+                            }}
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            {Object.entries(TEXT_COLORS).map(([name, hex]) => (
+                              <button
+                                key={name}
+                                type="button"
+                                onClick={() => {
+                                  editor.chain().focus().setTextColor(hex).run()
+                                  setActiveColorPicker(null)
+                                }}
+                                className="color-swatch"
+                                style={{ backgroundColor: hex }}
+                                title={name}
+                              />
+                            ))}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                editor.chain().focus().unsetTextColor().run()
+                                setActiveColorPicker(null)
+                              }}
+                              className="clear-swatch"
+                            >
+                              Reset
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="picker-wrapper">
+                        <button
+                          className="btn-picker"
+                          type="button"
+                          title="Highlight Color"
+                          onClick={(e) => handleToggleColorPicker(e, 'highlight')}
+                        >
+                          <span className="highlight-indicator" style={{ backgroundColor: editor.getAttributes('textHighlight').color || 'transparent' }} />
+                          <span style={{ fontWeight: 'bold' }}>H</span>
+                        </button>
+                        {activeColorPicker === 'highlight' && (
+                          <div
+                            className="color-dropdown"
+                            style={{
+                              position: 'fixed',
+                              top: `${pickerPosition.top}px`,
+                              left: `${pickerPosition.left}px`,
+                              display: 'grid',
+                              zIndex: 9999
+                            }}
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            {Object.entries(HIGHLIGHT_COLORS).map(([name, hex]) => (
+                              <button
+                                key={name}
+                                type="button"
+                                onClick={() => {
+                                  editor.chain().focus().setTextHighlight(hex).run()
+                                  setActiveColorPicker(null)
+                                }}
+                                className="color-swatch"
+                                style={{ backgroundColor: hex }}
+                                title={name}
+                              />
+                            ))}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                editor.chain().focus().unsetTextHighlight().run()
+                                setActiveColorPicker(null)
+                              }}
+                              className="clear-swatch"
+                            >
+                              Reset
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="ribbon-panel-label">Font</div>
+                </div>
+
+                {/* Panel 3: Paragraph */}
+                <div className="ribbon-panel">
+                  <div className="ribbon-panel-content">
+                    <button
+                      onClick={() => editor.chain().focus().updateAttributes('paragraph', { align: 'left' }).updateAttributes('heading', { align: 'left' }).run()}
+                      className={`btn-format ${editor.isActive('paragraph', { align: 'left' }) || editor.isActive('heading', { align: 'left' }) ? 'is-active' : ''}`}
+                      title="Align Left"
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                        <line x1="17" y1="10" x2="3" y2="10"></line>
+                        <line x1="21" y1="6" x2="3" y2="6"></line>
+                        <line x1="21" y1="14" x2="3" y2="14"></line>
+                        <line x1="17" y1="18" x2="3" y2="18"></line>
+                      </svg>
                     </button>
                     <button
-                      className="dropdown-item-btn"
-                      onClick={async () => {
-                        setIsImageMenuOpen(false)
-                        await insertImageFromClipboard()
-                      }}
+                      onClick={() => editor.chain().focus().updateAttributes('paragraph', { align: 'center' }).updateAttributes('heading', { align: 'center' }).run()}
+                      className={`btn-format ${editor.isActive('paragraph', { align: 'center' }) || editor.isActive('heading', { align: 'center' }) ? 'is-active' : ''}`}
+                      title="Align Center"
                     >
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ pointerEvents: 'none' }}><path d="M16 4H8a2 2 0 0 0-2 2v12" /><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M12 13h4" /><path d="M12 16h6" /></svg>
-                      <span style={{ pointerEvents: 'none' }}>From Clipboard</span>
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                        <line x1="18" y1="10" x2="6" y2="10"></line>
+                        <line x1="21" y1="6" x2="3" y2="6"></line>
+                        <line x1="21" y1="14" x2="3" y2="14"></line>
+                        <line x1="18" y1="18" x2="6" y2="18"></line>
+                      </svg>
+                    </button>
+                    <button
+                      onClick={() => editor.chain().focus().updateAttributes('paragraph', { align: 'right' }).updateAttributes('heading', { align: 'right' }).run()}
+                      className={`btn-format ${editor.isActive('paragraph', { align: 'right' }) || editor.isActive('heading', { align: 'right' }) ? 'is-active' : ''}`}
+                      title="Align Right"
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                        <line x1="21" y1="10" x2="7" y2="10"></line>
+                        <line x1="21" y1="6" x2="3" y2="6"></line>
+                        <line x1="21" y1="14" x2="3" y2="14"></line>
+                        <line x1="21" y1="18" x2="7" y2="18"></line>
+                      </svg>
+                    </button>
+
+                    <div className="toolbar-divider" />
+
+                    <button
+                      onClick={() => editor.chain().focus().toggleBulletList().run()}
+                      className={`btn-format ${editor.isActive('bulletList') ? 'is-active' : ''}`}
+                      title="Bullet List"
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                        <line x1="9" y1="6" x2="20" y2="6"></line>
+                        <line x1="9" y1="12" x2="20" y2="12"></line>
+                        <line x1="9" y1="18" x2="20" y2="18"></line>
+                        <circle cx="4" cy="6" r="1.5"></circle>
+                        <circle cx="4" cy="12" r="1.5"></circle>
+                        <circle cx="4" cy="18" r="1.5"></circle>
+                      </svg>
+                    </button>
+                    <button
+                      onClick={() => editor.chain().focus().toggleOrderedList().run()}
+                      className={`btn-format ${editor.isActive('orderedList') ? 'is-active' : ''}`}
+                      title="Numbered List"
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                        <line x1="10" y1="6" x2="21" y2="6"></line>
+                        <line x1="10" y1="12" x2="21" y2="12"></line>
+                        <line x1="10" y1="18" x2="21" y2="18"></line>
+                        <path d="M4 6h1v4"></path>
+                        <path d="M4 10h2"></path>
+                        <path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"></path>
+                      </svg>
                     </button>
                   </div>
-                )}
-              </div>
-              <input
-                ref={imageInsertInputRef}
-                type="file"
-                accept="image/jpeg,image/png,image/gif,image/webp"
-                style={{ display: 'none' }}
-                onChange={(e) => {
-                  const file = e.target.files?.[0]
-                  if (!file) return
-                  const url = URL.createObjectURL(file)
-                  setInsertedImages(prev => [...prev, { id: `img-${Date.now()}`, src: url, x: 120, y: 120, w: 220, h: 150 }])
-                  e.target.value = ''
-                }}
-              />
-            </div>
+                  <div className="ribbon-panel-label">Paragraph</div>
+                </div>
 
-            <div className="toolbar-divider" style={{ display: activeRibbonTab === 'insert' ? 'block' : 'none' }} />
+                {/* Panel 4: AI Tools */}
+                <div className="ribbon-panel">
+                  <div className="ribbon-panel-content">
+                    <button
+                      onClick={togglePane}
+                      className={`btn-image-import ${isPaneOpen ? 'is-active' : ''}`}
+                      title="Import math equations from image via Groq"
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="btn-icon">
+                        <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+                        <circle cx="8.5" cy="8.5" r="1.5"></circle>
+                        <polyline points="21 15 16 10 5 21"></polyline>
+                      </svg>
+                      <span>Import from Image</span>
+                    </button>
+                  </div>
+                  <div className="ribbon-panel-label">AI Tools</div>
+                </div>
+              </>
+            )}
 
-            <div className="toolbar-group" style={{ display: activeRibbonTab === 'insert' ? 'flex' : 'none' }}>
-              <div style={{ position: 'relative' }} onClick={(e) => e.stopPropagation()}>
-                <button
-                  onClick={() => {
-                    setIsImageMenuOpen(false)
-                    setIsShapesMenuOpen(prev => !prev)
-                  }}
-                  className={`btn-word-icon ${drawMode ? 'is-active' : ''}`}>
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                    <rect x="3" y="10" width="8" height="8" />
-                    <circle cx="17" cy="7" r="4" />
-                    <polyline points="3 3 10 3 6.5 9" />
-                  </svg>
-                  <span>Shapes</span>
-                </button>
-                {isShapesMenuOpen && (
-                  <div className="dropdown-popover-animate" style={{ position: 'absolute', top: '56px', left: 0, background: '#fff', border: '1px solid #d1d5db', borderRadius: '6px', boxShadow: '0 10px 22px rgba(0,0,0,0.12)', width: '240px', zIndex: 9999, padding: '12px', display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0,1fr))', gap: '8px' }}>
-                    {['rectangle', 'circle', 'triangle', 'line'].map(shapeType => (
+            {/* 3. INSERT TAB PANELS */}
+            {activeRibbonTab === 'insert' && (
+              <>
+                {/* Panel 1: Pages */}
+                <div className="ribbon-panel">
+                  <div className="ribbon-panel-content">
+                    <button
+                      onClick={handleAddPage}
+                      className="btn-word-icon"
+                      title="Add a new page at the end of the document"
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                        <polyline points="14 2 14 8 20 8" />
+                        <line x1="12" y1="11" x2="12" y2="17" />
+                        <line x1="9" y1="14" x2="15" y2="14" />
+                      </svg>
+                      <span>Add Page</span>
+                    </button>
+                  </div>
+                  <div className="ribbon-panel-label">Pages</div>
+                </div>
+
+                {/* Panel 2: Media */}
+                <div className="ribbon-panel">
+                  <div className="ribbon-panel-content">
+                    <div style={{ position: 'relative' }} onClick={(e) => e.stopPropagation()}>
                       <button
-                        key={shapeType}
-                        className={`shape-item-btn ${drawMode === shapeType ? 'is-active' : ''}`}
-                        title={shapeType[0].toUpperCase() + shapeType.slice(1)}
                         onClick={() => {
-                          setDrawMode(shapeType)
                           setIsShapesMenuOpen(false)
+                          setIsImageMenuOpen(prev => !prev)
                         }}
+                        className="btn-word-icon"
+                        title="Insert image"
                       >
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ width: '28px', height: '28px', pointerEvents: 'none' }}>
-                          {shapeType === 'rectangle' && <rect x="3" y="5" width="18" height="14" rx="2" />}
-                          {shapeType === 'circle' && <circle cx="12" cy="12" r="9" />}
-                          {shapeType === 'triangle' && <polygon points="12,3 3,21 21,21" />}
-                          {shapeType === 'line' && <line x1="4" y1="20" x2="20" y2="4" />}
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+                          <rect x="3" y="3" width="18" height="18" rx="2" />
+                          <circle cx="8.5" cy="8.5" r="1.5" />
+                          <polyline points="21 15 16 10 5 21" />
                         </svg>
+                        <span>Pictures</span>
+                      </button>
+                      {isImageMenuOpen && (
+                        <div className="dropdown-popover-animate" style={{ position: 'absolute', top: '56px', left: 0, background: '#fff', border: '1px solid #d1d5db', borderRadius: '4px', boxShadow: '0 8px 18px rgba(0,0,0,0.12)', minWidth: '180px', zIndex: 9999, padding: '4px', display: 'flex', flexDirection: 'column' }}>
+                          <button
+                            className="dropdown-item-btn"
+                            onClick={() => {
+                              setIsImageMenuOpen(false)
+                              imageInsertInputRef.current?.click()
+                            }}
+                          >
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ pointerEvents: 'none' }}><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /></svg>
+                            <span style={{ pointerEvents: 'none' }}>From File...</span>
+                          </button>
+                          <button
+                            className="dropdown-item-btn"
+                            onClick={async () => {
+                              setIsImageMenuOpen(false)
+                              await insertImageFromClipboard()
+                            }}
+                          >
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ pointerEvents: 'none' }}><path d="M16 4H8a2 2 0 0 0-2 2v12" /><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M12 13h4" /><path d="M12 16h6" /></svg>
+                            <span style={{ pointerEvents: 'none' }}>From Clipboard</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                    <input
+                      ref={imageInsertInputRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/gif,image/webp"
+                      style={{ display: 'none' }}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0]
+                        if (!file) return
+                        const url = URL.createObjectURL(file)
+                        pushCanvasHistory()
+                        setInsertedImages(prev => [...prev, { id: `img-${Date.now()}`, src: url, x: 120, y: 120, w: 220, h: 150 }])
+                        e.target.value = ''
+                      }}
+                    />
+
+                    <div style={{ position: 'relative' }} onClick={(e) => e.stopPropagation()}>
+                      <button
+                        onClick={() => {
+                          setIsImageMenuOpen(false)
+                          setIsShapesMenuOpen(prev => !prev)
+                        }}
+                        className={`btn-word-icon ${drawMode ? 'is-active' : ''}`}
+                        title="Draw shapes on the canvas"
+                      >
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+                          <rect x="3" y="10" width="8" height="8" />
+                          <circle cx="17" cy="7" r="4" />
+                          <polyline points="3 3 10 3 6.5 9" />
+                        </svg>
+                        <span>Shapes</span>
+                      </button>
+                      {isShapesMenuOpen && (
+                        <div className="dropdown-popover-animate" style={{ position: 'absolute', top: '56px', left: 0, background: '#fff', border: '1px solid #d1d5db', borderRadius: '6px', boxShadow: '0 10px 22px rgba(0,0,0,0.12)', width: '240px', zIndex: 9999, padding: '12px', display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0,1fr))', gap: '8px' }}>
+                          {['rectangle', 'circle', 'triangle', 'line'].map(shapeType => (
+                            <button
+                              key={shapeType}
+                              className={`shape-item-btn ${drawMode === shapeType ? 'is-active' : ''}`}
+                              title={shapeType[0].toUpperCase() + shapeType.slice(1)}
+                              onClick={() => {
+                                setDrawMode(shapeType)
+                                setIsShapesMenuOpen(false)
+                              }}
+                            >
+                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ width: '28px', height: '28px', pointerEvents: 'none' }}>
+                                {shapeType === 'rectangle' && <rect x="3" y="5" width="18" height="14" rx="2" />}
+                                {shapeType === 'circle' && <circle cx="12" cy="12" r="9" />}
+                                {shapeType === 'triangle' && <polygon points="12,3 3,21 21,21" />}
+                                {shapeType === 'line' && <line x1="4" y1="20" x2="20" y2="4" />}
+                              </svg>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  <div className="ribbon-panel-label">Media</div>
+                </div>
+
+                {/* Panel 3: Math Templates */}
+                <div className="ribbon-panel">
+                  <div className="ribbon-panel-content">
+                    {MATH_TEMPLATES.map((tmpl, idx) => (
+                      <button
+                        key={idx}
+                        onClick={() => insertTemplate(tmpl.latex)}
+                        className="btn-quill-template"
+                        title={`Insert ${tmpl.label}`}
+                      >
+                        <span className="tmpl-icon">{tmpl.icon}</span>
                       </button>
                     ))}
                   </div>
-                )}
-              </div>
-            </div>
-
-            <div className="toolbar-divider" style={{ display: activeRibbonTab === 'insert' ? 'block' : 'none' }} />
-
-            {/* Group 7: Math Templates Buttons */}
-            <div className="toolbar-group" style={{ display: activeRibbonTab === 'insert' ? 'flex' : 'none' }}>
-              {MATH_TEMPLATES.map((tmpl, idx) => (
-                <button
-                  key={idx}
-                  onClick={() => insertTemplate(tmpl.latex)}
-                  className="btn-quill-template"
-                  title={`Insert ${tmpl.label}`}
-                >
-                  <span className="tmpl-icon">{tmpl.icon}</span>
-                </button>
-              ))}
-            </div>
-
-            {/* Group 9: Print & Export PDF Buttons (Aligned far-right) */}
-            <div className="toolbar-group" style={{ display: 'none' }}>
-              {/* Print Button */}
-              <button
-                onClick={() => {
-                  const originalTitle = document.title;
-                  document.title = 'document';
-                  window.print();
-                  document.title = originalTitle;
-                }}
-                className="btn-image-import"
-                style={{
-                  backgroundColor: '#4f46e5',
-                  color: '#ffffff',
-                  border: 'none',
-                  gap: '8px'
-                }}
-                title="Print document or save as PDF via system dialog"
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="btn-icon">
-                  <polyline points="6 9 6 2 18 2 18 9"></polyline>
-                  <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
-                  <rect x="6" y="14" width="12" height="8"></rect>
-                </svg>
-                <span>Print</span>
-              </button>
-
-              {/* Export PDF Button */}
-              <button
-                onClick={async () => {
-                  const canvasEl = document.querySelector('.editor-canvas-wrapper');
-                  if (!canvasEl) return;
-
-                  try {
-                    // Capture editor A4 canvas sheet with 2x resolution scale for razor-sharp LaTeX equations
-                    const canvas = await html2canvas(canvasEl, {
-                      scale: 2,
-                      useCORS: true,
-                      backgroundColor: '#ffffff'
-                    });
-
-                    const imgData = canvas.toDataURL('image/jpeg', 1.0);
-                    const pdf = new jsPDF('p', 'mm', 'a4');
-
-                    const imgWidth = 210; // Standard A4 page width in mm
-                    const pageHeight = 297; // Standard A4 page height in mm
-                    const imgHeight = (canvas.height * imgWidth) / canvas.width;
-
-                    let heightLeft = imgHeight;
-                    let position = 0;
-
-                    // Render page 1
-                    pdf.addImage(imgData, 'JPEG', 0, position, imgWidth, imgHeight, undefined, 'FAST');
-                    heightLeft -= pageHeight;
-
-                    // Paginate iteratively if content spans multiple A4 sheets
-                    while (heightLeft > 0) {
-                      position = heightLeft - imgHeight;
-                      pdf.addPage();
-                      pdf.addImage(imgData, 'JPEG', 0, position, imgWidth, imgHeight, undefined, 'FAST');
-                      heightLeft -= pageHeight;
-                    }
-
-                    // Automatically trigger file download as document.pdf
-                    pdf.save('document.pdf');
-                  } catch (error) {
-                    console.error('Error generating PDF:', error);
-                  }
-                }}
-                className="btn-image-import"
-                style={{
-                  backgroundColor: '#10b981',
-                  color: '#ffffff',
-                  border: 'none',
-                  gap: '8px'
-                }}
-                title="Export entire document as A4 PDF"
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="btn-icon">
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-                  <polyline points="7 10 12 15 17 10"></polyline>
-                  <line x1="12" y1="15" x2="12" y2="3"></line>
-                </svg>
-                <span>Export PDF</span>
-              </button>
-            </div>
-            <div className="toolbar-divider" style={{ display: activeRibbonTab === 'insert' ? 'block' : 'none' }} />
+                  <div className="ribbon-panel-label">Math Symbols</div>
+                </div>
+              </>
+            )}
 
           </div> {/* End of toolbar-controls-row */}
+
 
         </div>
       )}
@@ -2847,7 +3301,7 @@ export default function App() {
       {/* Editor & Task Pane Workspace */}
       <div className="editor-workspace-wrapper">
         <main
-          className="editor-container"
+          className={`editor-container ${isTransitioning ? 'document-switching' : ''}`}
           style={{
             zoom: zoomLevel / 100,
             display: 'flex',
@@ -2864,7 +3318,7 @@ export default function App() {
               className="vertical-ruler"
               style={{
                 position: 'sticky',
-                top: '130px',
+                top: '154px',
                 marginTop: '72px',
                 alignSelf: 'flex-start',
                 width: '24px',
@@ -2873,7 +3327,7 @@ export default function App() {
                 userSelect: 'none',
                 boxSizing: 'border-box',
                 flexShrink: 0,
-                height: 'calc(100vh - 130px)' /* viewport minus toolbar+ruler stack */
+                height: 'calc(100vh - 154px)' /* viewport minus toolbar+ruler stack */
               }}
             >
               <svg width="24" height={pageCount * (PAGE_HEIGHT_PX + 20)} style={{ display: 'block' }}>
@@ -2907,7 +3361,7 @@ export default function App() {
                   userSelect: 'none',
                   boxSizing: 'border-box',
                   position: 'sticky',
-                  top: `${102 * 100 / zoomLevel}px`, // Dynamically calculated to stick exactly below toolbar
+                  top: `${126 * 100 / zoomLevel}px`, // Dynamically calculated to stick exactly below toolbar
                   zIndex: 999,
                   left: '12px',
                   borderRadius: '4px',
@@ -2985,15 +3439,20 @@ export default function App() {
               className="editor-canvas-wrapper"
               onMouseDown={(e) => {
                 setShapeContextMenu({ open: false, x: 0, y: 0, targetId: null, targetType: null })
+                setActiveShapeId(null)
+                setActiveImageId(null)
                 if (!drawMode || e.button !== 0) return
                 const rect = e.currentTarget.getBoundingClientRect()
-                const x = e.clientX - rect.left
-                const y = e.clientY - rect.top
+                const x = (e.clientX - rect.left) / (zoomLevel / 100)
+                const y = (e.clientY - rect.top) / (zoomLevel / 100)
                 const shapeId = `shape-${Date.now()}`
+                pushCanvasHistory()
                 setShapes(prev => [...prev, { id: shapeId, type: drawMode, x, y, w: 1, h: 1, fill: 'rgba(59,130,246,0.2)', stroke: '#1d4ed8' }])
-                drawStateRef.current = { shapeId, startX: x, startY: y, wrapperRect: rect }
+                drawStateRef.current = { shapeId, shapeType: drawMode, startX: x, startY: y, wrapperRect: rect }
               }}
               onClick={() => {
+                setActiveShapeId(null)
+                setActiveImageId(null)
                 if (editor && !drawMode) {
                   editor.commands.focus()
                 }
@@ -3001,6 +3460,7 @@ export default function App() {
               style={{
                 position: 'relative',
                 width: `${PAGE_WIDTH_PX}px`,
+                flexShrink: 0,
                 margin: '72px auto 180px',
                 display: 'flex',
                 flexDirection: 'column',
@@ -3014,29 +3474,17 @@ export default function App() {
             >
               {/* Restored Multi-Page TipTap Editors */}
               {pages.map((page) => (
-                <PageEditor
+                <MemoPageEditor
                   key={`${page.id}-${restoreCounter}`}
                   id={page.id}
                   initialContent={page.content}
-                  onFocus={(pageId, editorInstance) => {
-                    setActivePageId(pageId)
-                    setActiveEditor(editorInstance)
-                  }}
-                  onUpdate={onPageContentChange}
+                  onFocus={stableOnFocus}
+                  onUpdate={stableOnUpdate}
+                  onSelectionUpdate={stableOnSelectionUpdate}
                   editorsRef={editorsRef}
-                  onCheckFlow={checkPageFlowAndMerge}
-                  onBackspaceAtStart={onBackspaceAtStart}
-                  onContextMenu={(e, editorInstance) => {
-                    e.preventDefault()
-                    setContextMenu({
-                      open: true,
-                      x: e.clientX,
-                      y: e.clientY,
-                      type: 'editor',
-                      targetId: null,
-                      editorInstance
-                    })
-                  }}
+                  onCheckFlow={stableOnCheckFlow}
+                  onBackspaceAtStart={stableOnBackspaceAtStart}
+                  onContextMenu={stableOnContextMenu}
                 />
               ))}
 
@@ -3046,11 +3494,14 @@ export default function App() {
                 return (
                   <div
                     key={img.id}
+                    onClick={(e) => e.stopPropagation()}
                     onMouseDown={(e) => {
                       if (drawMode || isCropping) return
                       e.stopPropagation()
                       setActiveImageId(img.id)
                       setActiveShapeId(null)
+                      blurAllEditors()
+                      pushCanvasHistory()
                       dragShapeRef.current = { targetType: 'image', mode: 'move', imageId: img.id, startClientX: e.clientX, startClientY: e.clientY, startX: img.x, startY: img.y }
                     }}
                     onContextMenu={(e) => {
@@ -3059,6 +3510,7 @@ export default function App() {
                       e.stopPropagation()
                       setActiveImageId(img.id)
                       setActiveShapeId(null)
+                      blurAllEditors()
                       setContextMenu({ open: true, x: e.clientX, y: e.clientY, targetId: img.id, type: 'image' })
                     }}
                     style={{ position: 'absolute', left: `${img.x}px`, top: `${img.y}px`, width: `${img.w}px`, height: `${img.h}px`, zIndex: isCropping ? 550 : 450, cursor: drawMode ? 'crosshair' : (isCropping ? 'default' : 'move') }}
@@ -3069,6 +3521,8 @@ export default function App() {
                         key={handle}
                         onMouseDown={(e) => {
                           e.stopPropagation()
+                          blurAllEditors()
+                          pushCanvasHistory()
                           dragShapeRef.current = {
                             targetType: 'image',
                             mode: 'resize',
@@ -3100,39 +3554,39 @@ export default function App() {
                         <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: `${cropState.bottom}px`, background: 'rgba(0,0,0,0.5)' }} />
                         <div style={{ position: 'absolute', top: `${cropState.top}px`, bottom: `${cropState.bottom}px`, left: 0, width: `${cropState.left}px`, background: 'rgba(0,0,0,0.5)' }} />
                         <div style={{ position: 'absolute', top: `${cropState.top}px`, bottom: `${cropState.bottom}px`, right: 0, width: `${cropState.right}px`, background: 'rgba(0,0,0,0.5)' }} />
-                        
+
                         <div style={{ position: 'absolute', top: `${cropState.top}px`, left: `${cropState.left}px`, right: `${cropState.right}px`, bottom: `${cropState.bottom}px`, border: '2px dashed #ffffff', boxShadow: '0 0 0 1px #000', cursor: 'move' }}>
-                           {['nw', 'ne', 'sw', 'se'].map(handle => (
-                              <div
-                                key={`crop-${handle}`}
-                                onMouseDown={(e) => {
-                                  e.stopPropagation();
-                                  dragShapeRef.current = {
-                                    targetType: 'crop',
-                                    handle,
-                                    imageId: img.id,
-                                    startClientX: e.clientX,
-                                    startClientY: e.clientY,
-                                    startTop: cropState.top,
-                                    startRight: cropState.right,
-                                    startBottom: cropState.bottom,
-                                    startLeft: cropState.left,
-                                    imgW: img.w,
-                                    imgH: img.h
-                                  }
-                                }}
-                                style={{
-                                  position: 'absolute',
-                                  width: '12px', height: '12px',
-                                  background: '#2563eb',
-                                  border: '2px solid #fff',
-                                  borderRadius: '50%',
-                                  [handle.includes('n') ? 'top' : 'bottom']: '-6px',
-                                  [handle.includes('w') ? 'left' : 'right']: '-6px',
-                                  cursor: `${handle}-resize`
-                                }}
-                              />
-                           ))}
+                          {['nw', 'ne', 'sw', 'se'].map(handle => (
+                            <div
+                              key={`crop-${handle}`}
+                              onMouseDown={(e) => {
+                                e.stopPropagation();
+                                dragShapeRef.current = {
+                                  targetType: 'crop',
+                                  handle,
+                                  imageId: img.id,
+                                  startClientX: e.clientX,
+                                  startClientY: e.clientY,
+                                  startTop: cropState.top,
+                                  startRight: cropState.right,
+                                  startBottom: cropState.bottom,
+                                  startLeft: cropState.left,
+                                  imgW: img.w,
+                                  imgH: img.h
+                                }
+                              }}
+                              style={{
+                                position: 'absolute',
+                                width: '12px', height: '12px',
+                                background: '#2563eb',
+                                border: '2px solid #fff',
+                                borderRadius: '50%',
+                                [handle.includes('n') ? 'top' : 'bottom']: '-6px',
+                                [handle.includes('w') ? 'left' : 'right']: '-6px',
+                                cursor: `${handle}-resize`
+                              }}
+                            />
+                          ))}
                         </div>
                         <div style={{ position: 'absolute', bottom: '-36px', left: '50%', transform: 'translateX(-50%)', display: 'flex', gap: '8px' }}>
                           <button onClick={(e) => { e.stopPropagation(); setCropState(null); }} style={{ background: '#ef4444', color: '#fff', border: 'none', padding: '4px 10px', borderRadius: '4px', cursor: 'pointer', fontSize: '13px', fontWeight: 600, boxShadow: '0 2px 5px rgba(0,0,0,0.2)' }}>Cancel</button>
@@ -3150,11 +3604,14 @@ export default function App() {
                 return (
                   <div
                     key={shape.id}
+                    onClick={(e) => e.stopPropagation()}
                     onMouseDown={(e) => {
                       if (drawMode) return
                       e.stopPropagation()
                       setActiveShapeId(shape.id)
                       setActiveImageId(null)
+                      blurAllEditors()
+                      pushCanvasHistory()
                       dragShapeRef.current = { targetType: 'shape', mode: 'move', shapeId: shape.id, startClientX: e.clientX, startClientY: e.clientY, startX: shape.x, startY: shape.y }
                     }}
                     onContextMenu={(e) => {
@@ -3162,6 +3619,7 @@ export default function App() {
                       e.stopPropagation()
                       setActiveShapeId(shape.id)
                       setActiveImageId(null)
+                      blurAllEditors()
                       setContextMenu({ open: true, x: e.clientX, y: e.clientY, targetId: shape.id, type: 'shape' })
                     }}
                     style={{ position: 'absolute', left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px`, zIndex: 500, cursor: drawMode ? 'crosshair' : 'move' }}
@@ -3170,13 +3628,23 @@ export default function App() {
                       {shape.type === 'rectangle' && <rect x="0" y="0" width={r.w} height={r.h} fill={shape.fill} stroke={shape.stroke} strokeWidth={shape.strokeWidth || 2} />}
                       {shape.type === 'circle' && <ellipse cx={r.w / 2} cy={r.h / 2} rx={r.w / 2} ry={r.h / 2} fill={shape.fill} stroke={shape.stroke} strokeWidth={shape.strokeWidth || 2} />}
                       {shape.type === 'triangle' && <polygon points={`${r.w / 2},0 0,${r.h} ${r.w},${r.h}`} fill={shape.fill} stroke={shape.stroke} strokeWidth={shape.strokeWidth || 2} />}
-                      {shape.type === 'line' && <line x1="0" y1="0" x2={r.w} y2={r.h} stroke={shape.stroke} strokeWidth={shape.strokeWidth || 3} />}
+                      {shape.type === 'line' && (
+                        <line
+                          x1={shape.w < 0 ? Math.abs(shape.w) : 0}
+                          y1={shape.h < 0 ? Math.abs(shape.h) : 0}
+                          x2={shape.w < 0 ? 0 : Math.abs(shape.w)}
+                          y2={shape.h < 0 ? 0 : Math.abs(shape.h)}
+                          stroke={shape.stroke}
+                          strokeWidth={shape.strokeWidth || 3}
+                        />
+                      )}
                     </svg>
                     {selected && ['nw', 'ne', 'sw', 'se'].map(handle => (
                       <div
                         key={handle}
                         onMouseDown={(e) => {
                           e.stopPropagation()
+                          blurAllEditors()
                           dragShapeRef.current = {
                             targetType: 'shape',
                             mode: 'resize',
@@ -3209,11 +3677,11 @@ export default function App() {
           </div>
         </main>
 
-        {/* Gemini Vision Side Task Pane */}
+        {/* Groq Vision Side Task Pane */}
         <aside
           ref={paneRef}
           className={`math-task-pane ${isPaneOpen ? 'is-open' : ''}`}
-          style={{ top: '130px' }}
+          style={{ top: '154px' }}
         >
           <div className="pane-header">
             <h3 className="pane-title">Import from Image</h3>
@@ -3284,13 +3752,26 @@ export default function App() {
 
             {/* Error Banner */}
             {errorMsg && (
-              <div className="pane-error-banner">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="error-icon">
-                  <circle cx="12" cy="12" r="10"></circle>
-                  <line x1="12" y1="8" x2="12" y2="12"></line>
-                  <line x1="12" y1="16" x2="12.01" y2="16"></line>
-                </svg>
-                <span>{errorMsg}</span>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', margin: '8px 0' }}>
+                <div className="pane-error-banner" style={{ margin: 0 }}>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="error-icon" style={{ flexShrink: 0 }}>
+                    <circle cx="12" cy="12" r="10"></circle>
+                    <line x1="12" y1="8" x2="12" y2="12"></line>
+                    <line x1="12" y1="16" x2="12.01" y2="16"></line>
+                  </svg>
+                  <span>{errorMsg}</span>
+                </div>
+                {lastProcessedFile && (
+                  <button
+                    onClick={() => processImageFile(lastProcessedFile)}
+                    className="pane-retry-btn"
+                  >
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ marginRight: '6px' }}>
+                      <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l.73-.73" />
+                    </svg>
+                    Try Again
+                  </button>
+                )}
               </div>
             )}
 
@@ -3346,6 +3827,7 @@ export default function App() {
             <div className="dialog-actions">
               <button className="btn-cancel" onClick={() => setResizeDialog({ open: false, imageId: null, width: 0, height: 0 })}>Cancel</button>
               <button className="btn-save" onClick={() => {
+                pushCanvasHistory()
                 setInsertedImages(prev => prev.map(img => img.id === resizeDialog.imageId ? { ...img, w: resizeDialog.width, h: resizeDialog.height } : img))
                 setResizeDialog({ open: false, imageId: null, width: 0, height: 0 })
               }}>Apply</button>
@@ -3412,26 +3894,26 @@ export default function App() {
           userSelect: 'none'
         }}
       >
-        <button 
+        <button
           onClick={() => setZoomLevel(prev => Math.max(50, prev - 10))}
           style={{ background: 'transparent', border: 'none', cursor: 'pointer', fontSize: '26px', fontWeight: 'bold', color: '#4b5563', display: 'flex', alignItems: 'center', justifyContent: 'center', width: '36px', height: '36px' }}
         >−</button>
-        
-        <input 
-          type="range" 
-          min="50" 
-          max="200" 
-          step="10" 
-          value={zoomLevel} 
+
+        <input
+          type="range"
+          min="50"
+          max="200"
+          step="10"
+          value={zoomLevel}
           onChange={(e) => setZoomLevel(Number(e.target.value))}
           style={{ width: '150px', cursor: 'pointer' }}
         />
-        
-        <button 
+
+        <button
           onClick={() => setZoomLevel(prev => Math.min(200, prev + 10))}
           style={{ background: 'transparent', border: 'none', cursor: 'pointer', fontSize: '26px', fontWeight: 'bold', color: '#4b5563', display: 'flex', alignItems: 'center', justifyContent: 'center', width: '36px', height: '36px' }}
         >+</button>
-        
+
         <span style={{ fontSize: '18px', fontWeight: '600', color: '#374151', minWidth: '55px', textAlign: 'right', cursor: 'pointer' }} onClick={() => setZoomLevel(100)} title="Reset to 100%">
           {zoomLevel}%
         </span>

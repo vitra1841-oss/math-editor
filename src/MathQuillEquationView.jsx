@@ -19,6 +19,27 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
     setLatexValue(node.attrs.latex)
   }, [node.attrs.latex])
 
+  // Blur TipTap editor when visual equation editor is open to prevent text cursor clash
+  useEffect(() => {
+    if (isEditing && editor) {
+      if (window.clearCanvasSelection) {
+        window.clearCanvasSelection()
+      }
+      if (typeof getPos === 'function') {
+        try {
+          const pos = getPos()
+          if (typeof pos === 'number') {
+            editor.commands.setTextSelection(pos + 1)
+          }
+        } catch (e) {
+          console.error(e)
+        }
+      }
+      editor.commands.blur()
+      window.getSelection()?.removeAllRanges()
+    }
+  }, [isEditing, editor, getPos])
+
   const handleConfirm = () => {
     if (!mathFieldRef.current) return
     let currentLatex = mathFieldRef.current.latex()
@@ -59,6 +80,10 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
     setTimeout(() => {
       if (mathField) {
         mathField.focus()
+        const innerTextarea = mqRef.current?.querySelector('textarea')
+        if (innerTextarea) {
+          innerTextarea.focus()
+        }
         
         if (latexValue && latexValue.startsWith('__cmd__:')) {
           const cmd = latexValue.substring(8) // Extract visual command (e.g. \\frac, \\sqrt)
@@ -67,7 +92,38 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
           mathField.latex(latexValue || '')
         }
       }
-    }, 50)
+    }, 100)
+
+    // Set up focus/blur listeners to track active MathField globally for context menu actions
+    const textarea = mqRef.current.querySelector('textarea')
+    if (textarea) {
+      const handleFocus = () => {
+        window.activeMathField = mathField
+        window.activeMathFieldTextarea = textarea
+        if (window.lastActiveMathFieldRef) {
+          window.lastActiveMathFieldRef.current = mathField
+          window.lastActiveMathFieldRefTextarea = textarea
+        }
+      }
+      textarea.addEventListener('focus', handleFocus)
+      
+      // Seed initial active state if already focused
+      if (document.activeElement === textarea) {
+        handleFocus()
+      }
+      
+      return () => {
+        textarea.removeEventListener('focus', handleFocus)
+        if (window.activeMathField === mathField) {
+          window.activeMathField = null
+          window.activeMathFieldTextarea = null
+        }
+        if (window.lastActiveMathFieldRef && window.lastActiveMathFieldRef.current === mathField) {
+          window.lastActiveMathFieldRef.current = null
+          window.lastActiveMathFieldRefTextarea = null
+        }
+      }
+    }
   }, [isEditing])
 
   // Click outside auto-confirms and saves visual equation
@@ -119,6 +175,7 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
       ref={wrapperRef}
       onKeyDown={handleKeyDown}
       className={`mathquill-inline-wrapper ${selected ? 'is-selected' : ''} ${isEditing ? 'is-editing' : 'is-confirmed'}`}
+      data-latex={node.attrs.latex || ''}
     >
       {/* Premium Floating Customization Toolbar */}
       {selected && !isEditing && (
@@ -161,11 +218,20 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
       )}
 
       {isEditing ? (
-        <span className="mathquill-editor-wrapper">
+        <span
+          className="mathquill-editor-wrapper"
+          onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => {
+            e.stopPropagation()
+            if (e.key === 'Escape') {
+              e.preventDefault()
+              handleCancel()
+            }
+          }}
+        >
           <span 
             ref={mqRef} 
             className="mathquill-editable-field"
-            onClick={(e) => e.stopPropagation()}
           />
           <span className="mathquill-inline-controls">
             <button 
@@ -193,11 +259,19 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
             if (typeof getPos === 'function' && editor) {
               e.preventDefault()
               e.stopPropagation()
+              if (window.clearCanvasSelection) {
+                window.clearCanvasSelection()
+              }
               editor.commands.setNodeSelection(getPos())
+              editor.commands.blur()
+              window.getSelection()?.removeAllRanges()
             }
           }}
           onDoubleClick={(e) => {
             e.stopPropagation()
+            if (window.clearCanvasSelection) {
+              window.clearCanvasSelection()
+            }
             setIsEditing(true)
           }}
           style={{
