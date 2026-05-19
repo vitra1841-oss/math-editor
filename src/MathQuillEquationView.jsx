@@ -1,10 +1,13 @@
-import React, { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { NodeViewWrapper } from '@tiptap/react'
 import katex from 'katex'
+import { useEditorBridge } from './context/editorBridgeContext.js'
+import { normalizeLatex } from './utils/normalizeLatex.js'
 
 export default function MathQuillEquationView({ node, updateAttributes, selected, editor, getPos }) {
+  const { clearCanvasSelection, setActiveMathField, clearActiveMathField } = useEditorBridge()
+
   const [isEditing, setIsEditing] = useState(() => {
-    // If it's a newly inserted template (command) or completely empty, start editing immediately
     const initLatex = node.attrs.latex
     return !initLatex || initLatex.startsWith('__cmd__:')
   })
@@ -12,19 +15,31 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
   const mqRef = useRef(null)
   const wrapperRef = useRef(null)
   const mathFieldRef = useRef(null)
-  const [latexValue, setLatexValue] = useState(node.attrs.latex)
+  const handleConfirmRef = useRef(() => {})
 
-  // Track latex updates from external sources
+  const handleConfirm = useCallback(() => {
+    if (!mathFieldRef.current) return
+    let currentLatex = mathFieldRef.current.latex()
+
+    if (currentLatex.startsWith('__cmd__:')) {
+      currentLatex = ''
+    }
+
+    updateAttributes({ latex: normalizeLatex(currentLatex) })
+    setIsEditing(false)
+  }, [updateAttributes])
+
   useEffect(() => {
-    setLatexValue(node.attrs.latex)
-  }, [node.attrs.latex])
+    handleConfirmRef.current = handleConfirm
+  }, [handleConfirm])
 
-  // Blur TipTap editor when visual equation editor is open to prevent text cursor clash
+  const handleCancel = () => {
+    setIsEditing(false)
+  }
+
   useEffect(() => {
     if (isEditing && editor) {
-      if (window.clearCanvasSelection) {
-        window.clearCanvasSelection()
-      }
+      clearCanvasSelection()
       if (typeof getPos === 'function') {
         try {
           const pos = getPos()
@@ -38,109 +53,66 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
       editor.commands.blur()
       window.getSelection()?.removeAllRanges()
     }
-  }, [isEditing, editor, getPos])
+  }, [isEditing, editor, getPos, clearCanvasSelection])
 
-  const handleConfirm = () => {
-    if (!mathFieldRef.current) return
-    let currentLatex = mathFieldRef.current.latex()
-
-    if (currentLatex.startsWith('__cmd__:')) {
-      currentLatex = ''
-    }
-
-    // Đổi \frac → \dfrac để KaTeX render tử/mẫu cùng cỡ chữ với text ngoài
-    currentLatex = currentLatex.replace(/\\dfrac/g, '__DFRAC__')
-    currentLatex = currentLatex.replace(/\\frac/g, '\\dfrac')
-    currentLatex = currentLatex.replace(/__DFRAC__/g, '\\dfrac')
-    // \binom → \dbinom
-    currentLatex = currentLatex.replace(/\\dbinom/g, '__DBINOM__')
-    currentLatex = currentLatex.replace(/\\binom/g, '\\dbinom')
-    currentLatex = currentLatex.replace(/__DBINOM__/g, '\\dbinom')
-
-    // \sum, \int, \prod → \displaystyle
-    currentLatex = currentLatex.replace(
-      /(?<!\\displaystyle\s*)\\(sum|int|prod)(?=[\s_{^\\]|$)/g,
-      '\\displaystyle\\$1'
-    )
-
-    updateAttributes({ latex: currentLatex })
-    setIsEditing(false)
-  }
-
-  const handleCancel = () => {
-    setIsEditing(false)
-  }
-
-  // Set up MathQuill MathField editor (only active in edit mode)
   useEffect(() => {
     if (!window.MathQuill || !mqRef.current || !isEditing) return
 
     const MQ = window.MathQuill.getInterface(2)
-    mqRef.current.innerHTML = '' // Prevent duplicate renderings
+    mqRef.current.innerHTML = ''
 
-    // Mount Visual MathField Editor
     const mathField = MQ.MathField(mqRef.current, {
       spaceBehavesLikeTab: false,
       handlers: {
         enter: () => {
-          handleConfirm()
-        }
-      }
+          handleConfirmRef.current()
+        },
+      },
     })
 
     mathFieldRef.current = mathField
+    const initialLatex = node.attrs.latex
 
-    // Auto focus visual boxes immediately and trigger templates on creation
-    setTimeout(() => {
-      if (mathField) {
-        mathField.focus()
-        const innerTextarea = mqRef.current?.querySelector('textarea')
-        if (innerTextarea) {
-          innerTextarea.focus()
-        }
+    const focusTimer = setTimeout(() => {
+      if (!mathField) return
+      mathField.focus()
+      const innerTextarea = mqRef.current?.querySelector('textarea')
+      if (innerTextarea) {
+        innerTextarea.focus()
+      }
 
-        if (latexValue && latexValue.startsWith('__cmd__:')) {
-          const cmd = latexValue.substring(8) // Extract visual command (e.g. \\frac, \\sqrt)
-          mathField.cmd(cmd)
-        } else {
-          mathField.latex(latexValue || '')
-        }
+      if (initialLatex && initialLatex.startsWith('__cmd__:')) {
+        const cmd = initialLatex.substring(8)
+        mathField.cmd(cmd)
+      } else {
+        mathField.latex(initialLatex || '')
       }
     }, 100)
 
-    // Set up focus/blur listeners to track active MathField globally for context menu actions
     const textarea = mqRef.current.querySelector('textarea')
     if (textarea) {
       const handleFocus = () => {
-        window.activeMathField = mathField
-        window.activeMathFieldTextarea = textarea
-        if (window.lastActiveMathFieldRef) {
-          window.lastActiveMathFieldRef.current = mathField
-          window.lastActiveMathFieldRefTextarea = textarea
-        }
+        setActiveMathField(mathField, textarea)
       }
       textarea.addEventListener('focus', handleFocus)
 
-      // Seed initial active state if already focused
       if (document.activeElement === textarea) {
         handleFocus()
       }
 
       return () => {
+        clearTimeout(focusTimer)
         textarea.removeEventListener('focus', handleFocus)
-        if (window.activeMathField === mathField) {
-          window.activeMathField = null
-          window.activeMathFieldTextarea = null
-        }
-        if (window.lastActiveMathFieldRef && window.lastActiveMathFieldRef.current === mathField) {
-          window.lastActiveMathFieldRef.current = null
-          window.lastActiveMathFieldRefTextarea = null
-        }
+        clearActiveMathField(mathField)
       }
     }
-  }, [isEditing])
 
-  // Click outside auto-confirms and saves visual equation
+    return () => {
+      clearTimeout(focusTimer)
+      clearActiveMathField(mathField)
+    }
+  }, [isEditing, node.attrs.latex, setActiveMathField, clearActiveMathField])
+
   useEffect(() => {
     if (!isEditing) return
 
@@ -151,13 +123,13 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
         !event.target.closest('.mq-root-block') &&
         !event.target.closest('.mq-editable-field')
       ) {
-        handleConfirm()
+        handleConfirmRef.current()
       }
     }
 
     document.addEventListener('mousedown', handleClickOutside)
     return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [isEditing, latexValue])
+  }, [isEditing])
 
   const handleKeyDown = (e) => {
     if (e.key === 'Escape') {
@@ -167,13 +139,11 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
     }
   }
 
-  // Visual mathematical rendering using KaTeX when in Confirmed Mode
   let renderedHtml = ''
   let parseError = null
   if (!isEditing) {
     let mathLatex = node.attrs.latex || ''
 
-    // If the saved latex represents an uncommitted command or empty, show placeholders
     if (!mathLatex.trim() || mathLatex.startsWith('__cmd__:')) {
       mathLatex = '\\text{Empty Equation}'
     }
@@ -196,7 +166,6 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
       className={`mathquill-inline-wrapper ${selected ? 'is-selected' : ''} ${isEditing ? 'is-editing' : 'is-confirmed'}`}
       data-latex={node.attrs.latex || ''}
     >
-      {/* Premium Floating Customization Toolbar */}
       {selected && !isEditing && (
         <span className="mathquill-floating-toolbar" onClick={(e) => e.stopPropagation()}>
           <span className="toolbar-item">
@@ -249,25 +218,12 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
             }
           }}
         >
-          <span
-            ref={mqRef}
-            className="mathquill-editable-field"
-          />
+          <span ref={mqRef} className="mathquill-editable-field" />
           <span className="mathquill-inline-controls">
-            <button
-              type="button"
-              onClick={handleConfirm}
-              className="btn-quill-confirm"
-              title="Confirm (Enter)"
-            >
+            <button type="button" onClick={handleConfirm} className="btn-quill-confirm" title="Confirm (Enter)">
               ✓
             </button>
-            <button
-              type="button"
-              onClick={handleCancel}
-              className="btn-quill-cancel"
-              title="Cancel (Esc)"
-            >
+            <button type="button" onClick={handleCancel} className="btn-quill-cancel" title="Cancel (Esc)">
               ×
             </button>
           </span>
@@ -275,13 +231,10 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
       ) : (
         <span
           onClick={(e) => {
-            // Select the node on single click
             if (typeof getPos === 'function' && editor) {
               e.preventDefault()
               e.stopPropagation()
-              if (window.clearCanvasSelection) {
-                window.clearCanvasSelection()
-              }
+              clearCanvasSelection()
               editor.commands.setNodeSelection(getPos())
               editor.commands.blur()
               window.getSelection()?.removeAllRanges()
@@ -289,9 +242,7 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
           }}
           onDoubleClick={(e) => {
             e.stopPropagation()
-            if (window.clearCanvasSelection) {
-              window.clearCanvasSelection()
-            }
+            clearCanvasSelection()
             if (typeof getPos === 'function' && editor) {
               editor.commands.setTextSelection(getPos())
             }
@@ -299,8 +250,14 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
           }}
           style={{
             backgroundColor: node.attrs.fill || 'transparent',
-            borderColor: (node.attrs.strokeWidth && node.attrs.strokeWidth > 0 && node.attrs.stroke !== 'transparent') ? node.attrs.stroke : 'transparent',
-            borderWidth: (node.attrs.strokeWidth && node.attrs.strokeWidth > 0 && node.attrs.stroke !== 'transparent') ? `${node.attrs.strokeWidth}px` : '1px',
+            borderColor:
+              node.attrs.strokeWidth && node.attrs.strokeWidth > 0 && node.attrs.stroke !== 'transparent'
+                ? node.attrs.stroke
+                : 'transparent',
+            borderWidth:
+              node.attrs.strokeWidth && node.attrs.strokeWidth > 0 && node.attrs.stroke !== 'transparent'
+                ? `${node.attrs.strokeWidth}px`
+                : '1px',
             borderStyle: 'solid',
           }}
           className="mathquill-katex-confirmed"

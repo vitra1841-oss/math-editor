@@ -57,7 +57,7 @@ cd math-editor
    - *Hoặc đơn giản là copy và đổi tên `.env.example` thành `.env` bằng File Explorer/Finder.*
 2. Mở tệp `.env` vừa tạo và thay thế `your_gemini_api_key_here` bằng khóa API Key bạn vừa sao chép:
    ```env
-   VITE_GEMINI_API_KEY=AIzaSy...
+   VITE_API_KEY=AIzaSy...
    ```
 
 ### 4. Cài Đặt Thư Viện

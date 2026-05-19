@@ -57,7 +57,7 @@ To use the AI Assistant, you need a free API Key. You can choose either Google G
    - *Or simply duplicate and rename `.env.example` to `.env` using File Explorer/Finder.*
 2. Open the `.env` file and replace `your_gemini_api_key_here` with your copied API key:
    ```env
-   VITE_GEMINI_API_KEY=AIzaSy...
+   VITE_API_KEY=AIzaSy...
    ```
 
 ### 4. Install Dependencies
