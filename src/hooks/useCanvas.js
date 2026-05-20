@@ -1,0 +1,907 @@
+import { useState, useEffect, useRef, useCallback } from 'react'
+import { roundCm, PAGE_WIDTH_PX } from '../constants/layout.js'
+import { copySelection, readPlainTextFromClipboard } from '../utils/clipboard.js'
+
+export function useCanvas({
+  currentWorkspaceId,
+  editor,
+  zoomLevel,
+  editorsRef,
+  setActiveEditor,
+  activePageId,
+}) {
+  const [shapes, _setShapes] = useState([])
+  const shapesRef = useRef(shapes)
+  const setShapes = (newShapes) => {
+    const value = typeof newShapes === 'function' ? newShapes(shapesRef.current) : newShapes;
+    shapesRef.current = value;
+    _setShapes(value);
+  }
+
+  const [insertedImages, _setInsertedImages] = useState([])
+  const insertedImagesRef = useRef(insertedImages)
+  const setInsertedImages = (newImages) => {
+    const value = typeof newImages === 'function' ? newImages(insertedImagesRef.current) : newImages;
+    insertedImagesRef.current = value;
+    _setInsertedImages(value);
+  }
+
+  const [activeShapeId, setActiveShapeId] = useState(null)
+  const [activeImageId, setActiveImageId] = useState(null)
+  const [drawMode, setDrawMode] = useState(null)
+  const [cropState, setCropState] = useState(null)
+
+  const [contextMenu, setContextMenu] = useState({ open: false, x: 0, y: 0, type: null, targetId: null, editorInstance: null })
+  const [resizeDialog, setResizeDialog] = useState({ open: false, imageId: null, width: 0, height: 0 })
+  const [shapeContextMenu, setShapeContextMenu] = useState({ open: false, x: 0, y: 0, targetId: null, targetType: null })
+
+  const [unifiedTimeline, setUnifiedTimeline] = useState([])
+  const [unifiedRedoTimeline, setUnifiedRedoTimeline] = useState([])
+  const isPerformingUndoRedoRef = useRef(false)
+
+  const drawStateRef = useRef(null)
+  const dragShapeRef = useRef(null)
+  const imageInsertInputRef = useRef(null)
+  const activeMathFieldRef = useRef({ field: null, textarea: null })
+  const contextMenuMathFieldRef = useRef(null)
+  const contextMenuMathFieldTextareaRef = useRef(null)
+  const contextMenuMathNodePosRef = useRef(null)
+
+  const canvasHistoryRef = useRef([])
+  const canvasRedoHistoryRef = useRef([])
+
+  const clearCanvasSelection = useCallback(() => {
+    setActiveShapeId(null)
+    setActiveImageId(null)
+  }, [])
+
+  const setActiveMathField = useCallback((field, textarea) => {
+    activeMathFieldRef.current = { field, textarea }
+  }, [])
+
+  const clearActiveMathField = useCallback((field) => {
+    if (activeMathFieldRef.current.field === field) {
+      activeMathFieldRef.current = { field: null, textarea: null }
+    }
+  }, [])
+
+  const blurAllEditors = () => {
+    Object.values(editorsRef.current).forEach(ed => {
+      if (ed && typeof ed.commands.blur === 'function') {
+        ed.commands.blur();
+      }
+    });
+    setActiveEditor(null);
+    window.getSelection()?.removeAllRanges();
+    if (document.activeElement && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+  };
+
+  const getShapeRect = (shape) => {
+    const x = Math.min(shape.x, shape.x + shape.w)
+    const y = Math.min(shape.y, shape.y + shape.h)
+    const w = Math.max(6, Math.abs(shape.w))
+    const h = Math.max(6, Math.abs(shape.h))
+    return { x, y, w, h }
+  }
+
+  // Save/Load canvas and unified history stacks from localStorage
+  const saveCanvasUndoHistory = (val) => {
+    canvasHistoryRef.current = val;
+    localStorage.setItem(`${currentWorkspaceId}_canvas_undo_history`, JSON.stringify(val));
+  }
+
+  const saveCanvasRedoHistory = (val) => {
+    canvasRedoHistoryRef.current = val;
+    localStorage.setItem(`${currentWorkspaceId}_canvas_redo_history`, JSON.stringify(val));
+  }
+
+  const saveUnifiedTimeline = (val) => {
+    setUnifiedTimeline(val);
+    localStorage.setItem(`${currentWorkspaceId}_unified_timeline`, JSON.stringify(val));
+  }
+
+  const saveUnifiedRedoTimeline = (val) => {
+    setUnifiedRedoTimeline(val);
+    localStorage.setItem(`${currentWorkspaceId}_unified_redo_timeline`, JSON.stringify(val));
+  }
+
+  // Load from localStorage on workspace load
+  useEffect(() => {
+    if (!currentWorkspaceId) return;
+    try {
+      const undoHist = localStorage.getItem(`${currentWorkspaceId}_canvas_undo_history`);
+      const redoHist = localStorage.getItem(`${currentWorkspaceId}_canvas_redo_history`);
+      const timeline = localStorage.getItem(`${currentWorkspaceId}_unified_timeline`);
+      const redoTimeline = localStorage.getItem(`${currentWorkspaceId}_unified_redo_timeline`);
+
+      canvasHistoryRef.current = undoHist ? JSON.parse(undoHist) : [];
+      canvasRedoHistoryRef.current = redoHist ? JSON.parse(redoHist) : [];
+      setUnifiedTimeline(timeline ? JSON.parse(timeline) : []);
+      setUnifiedRedoTimeline(redoTimeline ? JSON.parse(redoTimeline) : []);
+    } catch (e) {
+      console.error('Failed to load canvas history:', e);
+      canvasHistoryRef.current = [];
+      canvasRedoHistoryRef.current = [];
+      setUnifiedTimeline([]);
+      setUnifiedRedoTimeline([]);
+    }
+  }, [currentWorkspaceId]);
+
+  const pushCanvasHistory = () => {
+    const newUndoStack = [
+      ...canvasHistoryRef.current,
+      { shapes: [...shapesRef.current], insertedImages: [...insertedImagesRef.current] }
+    ].slice(-50);
+    saveCanvasUndoHistory(newUndoStack);
+    saveCanvasRedoHistory([]);
+
+    const newTimeline = [...unifiedTimeline, 'canvas'].slice(-100);
+    saveUnifiedTimeline(newTimeline);
+    saveUnifiedRedoTimeline([]);
+  }
+
+  const onTextChangeTrack = useCallback(() => {
+    if (isPerformingUndoRedoRef.current) return;
+
+    if (unifiedTimeline[unifiedTimeline.length - 1] !== 'text') {
+      const newTimeline = [...unifiedTimeline, 'text'].slice(-100);
+      saveUnifiedTimeline(newTimeline);
+      saveUnifiedRedoTimeline([]);
+    }
+  }, [unifiedTimeline, currentWorkspaceId]);
+
+  const performUndo = () => {
+    isPerformingUndoRedoRef.current = true;
+    try {
+      if (unifiedTimeline.length > 0) {
+        const nextTimeline = [...unifiedTimeline];
+        const actionType = nextTimeline.pop();
+
+        if (actionType === 'canvas') {
+          if (canvasHistoryRef.current.length > 0) {
+            const currentSnapshot = { shapes: [...shapesRef.current], insertedImages: [...insertedImagesRef.current] };
+            const newRedoStack = [...canvasRedoHistoryRef.current, currentSnapshot].slice(-50);
+            saveCanvasRedoHistory(newRedoStack);
+
+            const prev = canvasHistoryRef.current[canvasHistoryRef.current.length - 1];
+            saveCanvasUndoHistory(canvasHistoryRef.current.slice(0, -1));
+
+            setShapes(prev.shapes);
+            setInsertedImages(prev.insertedImages);
+            setActiveShapeId(null);
+            setActiveImageId(null);
+
+            saveUnifiedTimeline(nextTimeline);
+            saveUnifiedRedoTimeline([...unifiedRedoTimeline, 'canvas'].slice(-100));
+          } else {
+            saveUnifiedTimeline(nextTimeline);
+            setTimeout(performUndo, 0);
+          }
+        } else if (actionType === 'text') {
+          if (editor && editor.can().undo()) {
+            editor.chain().focus().undo().run();
+            saveUnifiedTimeline(nextTimeline);
+            saveUnifiedRedoTimeline([...unifiedRedoTimeline, 'text'].slice(-100));
+          } else {
+            saveUnifiedTimeline(nextTimeline);
+            setTimeout(performUndo, 0);
+          }
+        }
+      } else {
+        if (editor && editor.can().undo()) {
+          editor.chain().focus().undo().run();
+        }
+      }
+    } finally {
+      isPerformingUndoRedoRef.current = false;
+    }
+  }
+
+  const performRedo = () => {
+    isPerformingUndoRedoRef.current = true;
+    try {
+      if (unifiedRedoTimeline.length > 0) {
+        const nextRedoTimeline = [...unifiedRedoTimeline];
+        const actionType = nextRedoTimeline.pop();
+
+        if (actionType === 'canvas') {
+          if (canvasRedoHistoryRef.current.length > 0) {
+            const currentSnapshot = { shapes: [...shapesRef.current], insertedImages: [...insertedImagesRef.current] };
+            const newUndoStack = [...canvasHistoryRef.current, currentSnapshot].slice(-50);
+            saveCanvasUndoHistory(newUndoStack);
+
+            const next = canvasRedoHistoryRef.current[canvasRedoHistoryRef.current.length - 1];
+            saveCanvasRedoHistory(canvasRedoHistoryRef.current.slice(0, -1));
+
+            setShapes(next.shapes);
+            setInsertedImages(next.insertedImages);
+            setActiveShapeId(null);
+            setActiveImageId(null);
+
+            saveUnifiedRedoTimeline(nextRedoTimeline);
+            saveUnifiedTimeline([...unifiedTimeline, 'canvas'].slice(-100));
+          } else {
+            saveUnifiedRedoTimeline(nextRedoTimeline);
+            setTimeout(performRedo, 0);
+          }
+        } else if (actionType === 'text') {
+          if (editor && editor.can().redo()) {
+            editor.chain().focus().redo().run();
+            saveUnifiedRedoTimeline(nextRedoTimeline);
+            saveUnifiedTimeline([...unifiedTimeline, 'text'].slice(-100));
+          } else {
+            saveUnifiedRedoTimeline(nextRedoTimeline);
+            setTimeout(performRedo, 0);
+          }
+        }
+      } else {
+        if (editor && editor.can().redo()) {
+          editor.chain().focus().redo().run();
+        }
+      }
+    } finally {
+      isPerformingUndoRedoRef.current = false;
+    }
+  }
+
+  const bringShapeToFront = (id) => {
+    pushCanvasHistory()
+    setShapes(prev => {
+      const target = prev.find(s => s.id === id)
+      if (!target) return prev
+      return [...prev.filter(s => s.id !== id), target]
+    })
+  }
+
+  const sendShapeToBack = (id) => {
+    pushCanvasHistory()
+    setShapes(prev => {
+      const target = prev.find(s => s.id === id)
+      if (!target) return prev
+      return [target, ...prev.filter(s => s.id !== id)]
+    })
+  }
+
+  const bringImageToFront = (id) => {
+    pushCanvasHistory()
+    setInsertedImages(prev => {
+      const target = prev.find(img => img.id === id)
+      if (!target) return prev
+      return [...prev.filter(img => img.id !== id), target]
+    })
+  }
+
+  const sendImageToBack = (id) => {
+    pushCanvasHistory()
+    setInsertedImages(prev => {
+      const target = prev.find(img => img.id === id)
+      if (!target) return prev
+      return [target, ...prev.filter(img => img.id !== id)]
+    })
+  }
+
+  const handleOpenResizeDialog = (imageId) => {
+    const img = insertedImages.find(i => i.id === imageId)
+    if (!img) return
+    setResizeDialog({
+      open: true,
+      imageId,
+      width: Math.round(img.w),
+      height: Math.round(img.h),
+    })
+  }
+
+  const applyCrop = (img) => {
+    if (!cropState) return;
+    const { top, right, bottom, left } = cropState;
+    if (top === 0 && right === 0 && bottom === 0 && left === 0) {
+      setCropState(null);
+      return;
+    }
+
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    const image = new Image();
+    image.crossOrigin = 'anonymous';
+    image.onload = () => {
+      const scaleX = image.width / img.w;
+      const scaleY = image.height / img.h;
+      const cropW = img.w - left - right;
+      const cropH = img.h - top - bottom;
+      if (cropW <= 0 || cropH <= 0) {
+        setCropState(null);
+        return;
+      }
+      canvas.width = cropW * scaleX;
+      canvas.height = cropH * scaleY;
+      ctx.drawImage(
+        image,
+        left * scaleX, top * scaleY, cropW * scaleX, cropH * scaleY,
+        0, 0, canvas.width, canvas.height
+      );
+      const newSrc = canvas.toDataURL('image/png');
+      pushCanvasHistory()
+      setInsertedImages(prev => prev.map(i => {
+        if (i.id !== img.id) return i;
+        return { ...i, src: newSrc, x: i.x + left, y: i.y + top, w: cropW, h: cropH };
+      }));
+      setCropState(null);
+    };
+    image.src = img.src;
+  }
+
+  const insertImageFromClipboard = async () => {
+    try {
+      if (!navigator.clipboard?.read) return
+      const items = await navigator.clipboard.read()
+      for (const item of items) {
+        const imageType = item.types.find(t => t.startsWith('image/'))
+        if (!imageType) continue
+        const blob = await item.getType(imageType)
+        const url = URL.createObjectURL(blob)
+        pushCanvasHistory()
+        setInsertedImages(prev => [...prev, { id: `img-${Date.now()}`, src: url, x: 120, y: 120, w: 220, h: 150 }])
+        break
+      }
+    } catch (err) {
+      console.error('Clipboard image insert failed:', err)
+    }
+  }
+
+  const handleEditorCopy = async () => {
+    try {
+      if (contextMenu.isMath) {
+        const activeMathField = contextMenuMathFieldRef.current
+
+        if (activeMathField?.latex) {
+          const latex = activeMathField.latex()
+          if (latex) {
+            await navigator.clipboard.writeText(latex)
+          }
+          return
+        }
+
+        const activeEditor = contextMenu.editorInstance || editor
+        if (activeEditor) {
+          const pos = contextMenuMathNodePosRef.current
+          if (pos != null) {
+            activeEditor.commands.setNodeSelection(pos)
+          }
+          activeEditor.commands.focus()
+          document.execCommand('copy')
+        }
+        return
+      }
+
+      if (editor) {
+        editor.commands.focus()
+        await copySelection()
+      }
+    } catch (err) {
+      console.error('Failed to copy:', err)
+    }
+  }
+
+  const handleEditorCut = async () => {
+    try {
+      if (contextMenu.isMath) {
+        const activeMathField = contextMenuMathFieldRef.current
+
+        if (activeMathField?.latex) {
+          const latex = activeMathField.latex()
+          if (latex) {
+            await navigator.clipboard.writeText(latex)
+            activeMathField.latex('')
+          }
+          return
+        }
+
+        const activeEditor = contextMenu.editorInstance || editor
+        if (activeEditor) {
+          const pos = contextMenuMathNodePosRef.current
+          if (pos != null) {
+            activeEditor.commands.setNodeSelection(pos)
+          }
+          activeEditor.commands.focus()
+          document.execCommand('cut')
+        }
+        return
+      }
+
+      if (editor) {
+        editor.commands.focus()
+        const { from, to } = editor.state.selection
+        if (from === to) return
+        const text = editor.state.doc.textBetween(from, to)
+        await navigator.clipboard.writeText(text)
+        editor.commands.deleteSelection()
+      }
+    } catch (err) {
+      console.error('Failed to cut:', err)
+    }
+  }
+
+  const handleEditorPaste = async () => {
+    try {
+      if (contextMenu.isMath) {
+        const activeMathField = contextMenuMathFieldRef.current
+
+        if (activeMathField?.write) {
+          const text = await readPlainTextFromClipboard()
+          if (text) {
+            activeMathField.write(text)
+            contextMenuMathFieldTextareaRef.current?.focus?.()
+          }
+          return
+        }
+
+        const activeEditor = contextMenu.editorInstance || editor
+        if (!activeEditor) return
+
+        try {
+          const clipboardItems = await navigator.clipboard.read()
+          for (const item of clipboardItems) {
+            if (item.types.includes('text/html')) {
+              const blob = await item.getType('text/html')
+              const htmlText = await blob.text()
+              activeEditor.chain().focus().insertContent(htmlText).run()
+              return
+            }
+          }
+        } catch {
+          // ignore
+        }
+
+        const text = await readPlainTextFromClipboard()
+        if (text) {
+          activeEditor.chain().focus().insertContent({
+            type: 'mathQuillEquation',
+            attrs: { latex: text },
+          }).run()
+        }
+        return
+      }
+
+      if (!editor) return
+      try {
+        const clipboardItems = await navigator.clipboard.read()
+        for (const item of clipboardItems) {
+          if (item.types.includes('text/html')) {
+            const blob = await item.getType('text/html')
+            const htmlText = await blob.text()
+            editor.chain().focus().insertContent(htmlText).run()
+            return
+          }
+        }
+      } catch {
+        // ignore
+      }
+      const text = await readPlainTextFromClipboard()
+      if (text) {
+        editor.chain().focus().insertContent(text).run()
+      }
+    } catch (err) {
+      console.error('Failed to paste:', err)
+    }
+  }
+
+  const handleSelectAll = () => {
+    const activeMathField = contextMenuMathFieldRef.current;
+    if (contextMenu.isMath && activeMathField) {
+      activeMathField.select();
+      const activeEl = contextMenuMathFieldTextareaRef.current;
+      if (activeEl && typeof activeEl.focus === 'function') {
+        activeEl.focus();
+      }
+      return;
+    }
+    if (editor) {
+      editor.chain().focus().selectAll().run();
+    }
+  }
+
+  const onCanvasMouseDown = (e) => {
+    setShapeContextMenu({ open: false, x: 0, y: 0, targetId: null, targetType: null })
+    setActiveShapeId(null)
+    setActiveImageId(null)
+    if (!drawMode || e.button !== 0) return
+    e.preventDefault()
+    const rect = e.currentTarget.getBoundingClientRect()
+    const x = (e.clientX - rect.left) / (zoomLevel / 100)
+    const y = (e.clientY - rect.top) / (zoomLevel / 100)
+    const shapeId = `shape-${Date.now()}`
+    pushCanvasHistory()
+    setShapes(prev => [...prev, { id: shapeId, type: drawMode, x, y, w: 1, h: 1, fill: 'rgba(59,130,246,0.2)', stroke: '#1d4ed8' }])
+    drawStateRef.current = { shapeId, shapeType: drawMode, startX: x, startY: y, wrapperRect: rect }
+  }
+
+  const onCanvasClick = () => {
+    setActiveShapeId(null)
+    setActiveImageId(null)
+    if (editor && !drawMode) {
+      editor.commands.focus()
+    }
+  }
+
+  const handleImageMouseDown = (e, img) => {
+    const isCropping = cropState && cropState.imageId === img.id
+    if (drawMode || isCropping) return
+    e.stopPropagation()
+    setActiveImageId(img.id)
+    setActiveShapeId(null)
+    blurAllEditors()
+    pushCanvasHistory()
+    dragShapeRef.current = { targetType: 'image', mode: 'move', imageId: img.id, startClientX: e.clientX, startClientY: e.clientY, startX: img.x, startY: img.y }
+  }
+
+  const handleImageContextMenu = (e, img) => {
+    const isCropping = cropState && cropState.imageId === img.id
+    if (isCropping) return
+    e.preventDefault()
+    e.stopPropagation()
+    setActiveImageId(img.id)
+    setActiveShapeId(null)
+    blurAllEditors()
+    setContextMenu({ open: true, x: e.clientX, y: e.clientY, targetId: img.id, type: 'image' })
+  }
+
+  const handleShapeMouseDown = (e, shape) => {
+    if (drawMode) return
+    e.stopPropagation()
+    setActiveShapeId(shape.id)
+    setActiveImageId(null)
+    blurAllEditors()
+    pushCanvasHistory()
+    dragShapeRef.current = { targetType: 'shape', mode: 'move', shapeId: shape.id, startClientX: e.clientX, startClientY: e.clientY, startX: shape.x, startY: shape.y }
+  }
+
+  const handleShapeContextMenu = (e, shape) => {
+    e.preventDefault()
+    e.stopPropagation()
+    setActiveShapeId(shape.id)
+    setActiveImageId(null)
+    blurAllEditors()
+    setContextMenu({ open: true, x: e.clientX, y: e.clientY, targetId: shape.id, type: 'shape' })
+  }
+
+  const handleResizeHandleMouseDown = (e, img, handle) => {
+    e.stopPropagation()
+    blurAllEditors()
+    pushCanvasHistory()
+    dragShapeRef.current = {
+      targetType: 'image',
+      mode: 'resize',
+      handle,
+      imageId: img.id,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      startX: img.x,
+      startY: img.y,
+      startW: img.w,
+      startH: img.h,
+    }
+  }
+
+  const handleShapeResizeHandleMouseDown = (e, shape, handle) => {
+    e.stopPropagation()
+    blurAllEditors()
+    const r = getShapeRect(shape)
+    dragShapeRef.current = {
+      targetType: 'shape',
+      mode: 'resize',
+      handle,
+      shapeId: shape.id,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      startX: shape.x,
+      startY: shape.y,
+      startW: shape.w,
+      startH: shape.h,
+    }
+  }
+
+  const handleCropHandleMouseDown = (e, img, handle) => {
+    e.stopPropagation()
+    dragShapeRef.current = {
+      targetType: 'crop',
+      handle,
+      imageId: img.id,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      startTop: cropState.top,
+      startRight: cropState.right,
+      startBottom: cropState.bottom,
+      startLeft: cropState.left,
+      imgW: img.w,
+      imgH: img.h
+    }
+  }
+
+  // Handle global key events (Delete, Undo, Redo, Copy, Paste shapes)
+  useEffect(() => {
+    const handleKeyDown = async (e) => {
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') {
+        return;
+      }
+      const cmdOrCtrl = e.metaKey || e.ctrlKey;
+
+      if ((e.key === 'Delete' || e.key === 'Backspace') && !cmdOrCtrl) {
+        if (activeImageId) {
+          e.preventDefault();
+          pushCanvasHistory()
+          setInsertedImages(prev => prev.filter(img => img.id !== activeImageId));
+          setActiveImageId(null);
+          return;
+        }
+        if (activeShapeId) {
+          e.preventDefault();
+          pushCanvasHistory()
+          setShapes(prev => prev.filter(s => s.id !== activeShapeId));
+          setActiveShapeId(null);
+          return;
+        }
+      }
+
+      if (cmdOrCtrl && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        performUndo();
+        return;
+      }
+
+      if ((cmdOrCtrl && e.key.toLowerCase() === 'y') || (cmdOrCtrl && e.shiftKey && e.key.toLowerCase() === 'z')) {
+        e.preventDefault();
+        performRedo();
+        return;
+      }
+
+      if (cmdOrCtrl && e.key.toLowerCase() === 'c') {
+        if (activeShapeId) {
+          const shape = shapesRef.current.find(s => s.id === activeShapeId);
+          if (shape) {
+            const copyStr = JSON.stringify({ type: 'shape-copy', data: shape });
+            await navigator.clipboard.writeText(copyStr).catch(() => null);
+          }
+        } else if (activeImageId) {
+          const img = insertedImagesRef.current.find(i => i.id === activeImageId);
+          if (img) {
+            const copyStr = JSON.stringify({ type: 'image-copy', data: img });
+            await navigator.clipboard.writeText(copyStr).catch(() => null);
+          }
+        }
+      }
+
+      if (cmdOrCtrl && e.key.toLowerCase() === 'v') {
+        try {
+          const text = await navigator.clipboard.readText();
+          if (text && (text.includes('shape-copy') || text.includes('image-copy'))) {
+            const parsed = JSON.parse(text);
+            if (parsed.type === 'shape-copy') {
+              e.preventDefault();
+              const newShape = { ...parsed.data, id: `shape-${Date.now()}`, x: parsed.data.x + 20, y: parsed.data.y + 20 };
+              pushCanvasHistory()
+              setShapes(prev => [...prev, newShape]);
+              setActiveShapeId(newShape.id);
+              return;
+            } else if (parsed.type === 'image-copy') {
+              e.preventDefault();
+              const newImg = { ...parsed.data, id: `img-${Date.now()}`, x: parsed.data.x + 20, y: parsed.data.y + 20 };
+              pushCanvasHistory()
+              setInsertedImages(prev => [...prev, newImg]);
+              setActiveImageId(newImg.id);
+              return;
+            }
+          }
+        } catch {
+          // ignore
+        }
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [activeImageId, activeShapeId, editor, unifiedTimeline, unifiedRedoTimeline])
+
+  // Handle shape and crop mouse moves
+  useEffect(() => {
+    const handleMove = (e) => {
+      const st = drawStateRef.current
+      if (!st?.wrapperRect) return
+      const x = (e.clientX - st.wrapperRect.left) / (zoomLevel / 100)
+      const y = (e.clientY - st.wrapperRect.top) / (zoomLevel / 100)
+      let w = x - st.startX
+      let h = y - st.startY
+
+      if (e.shiftKey) {
+        if (st.shapeType === 'line') {
+          if (Math.abs(w) > Math.abs(h)) {
+            h = 0
+          } else {
+            w = 0
+          }
+        } else {
+          const size = Math.max(Math.abs(w), Math.abs(h))
+          w = w < 0 ? -size : size
+          h = h < 0 ? -size : size
+        }
+      }
+
+      setShapes(prev => prev.map(s => s.id === st.shapeId ? { ...s, w, h } : s))
+    }
+    const handleUp = () => {
+      drawStateRef.current = null
+      setDrawMode(null)
+    }
+    window.addEventListener('mousemove', handleMove)
+    window.addEventListener('mouseup', handleUp)
+    return () => {
+      window.removeEventListener('mousemove', handleMove)
+      window.removeEventListener('mouseup', handleUp)
+    }
+  }, [zoomLevel])
+
+  // Handle shape/image drag movement & resizes
+  useEffect(() => {
+    const calculateResize = (st, isImage, dx, dy, shiftKey) => {
+      let newW = st.startW;
+      let newH = st.startH;
+
+      if (st.handle.includes('e')) newW = st.startW + dx;
+      if (st.handle.includes('w')) newW = st.startW - dx;
+      if (st.handle.includes('s')) newH = st.startH + dy;
+      if (st.handle.includes('n')) newH = st.startH - dy;
+
+      if (shiftKey && st.startH !== 0 && st.startW !== 0) {
+        const ratio = Math.abs(st.startW / st.startH);
+        if (st.handle === 'e' || st.handle === 'w') {
+          newH = Math.sign(st.startH) * (Math.abs(newW) / ratio);
+        } else if (st.handle === 'n' || st.handle === 's') {
+          newW = Math.sign(st.startW) * (Math.abs(newH) * ratio);
+        } else {
+          if (Math.abs(newW - st.startW) > Math.abs(newH - st.startH)) {
+            newH = Math.sign(st.startH) * (Math.abs(newW) / ratio);
+          } else {
+            newW = Math.sign(st.startW) * (Math.abs(newH) * ratio);
+          }
+        }
+      }
+
+      if (isImage) {
+        newW = Math.max(20, newW);
+        newH = Math.max(20, newH);
+      }
+
+      const next = { w: newW, h: newH, x: st.startX, y: st.startY };
+      if (st.handle.includes('w')) next.x = st.startX + st.startW - newW;
+      if (st.handle.includes('n')) next.y = st.startY + st.startH - newH;
+
+      return next;
+    };
+
+    const handleMove = (e) => {
+      const st = dragShapeRef.current
+      if (!st) return
+      let dx = (e.clientX - st.startClientX) / (zoomLevel / 100)
+      let dy = (e.clientY - st.startClientY) / (zoomLevel / 100)
+
+      if (e.shiftKey && st.mode === 'move') {
+        if (Math.abs(dx) > Math.abs(dy)) {
+          dy = 0
+        } else {
+          dx = 0
+        }
+      }
+
+      if (st.targetType === 'shape') {
+        setShapes(prev => prev.map(s => {
+          if (s.id !== st.shapeId) return s
+          if (st.mode === 'move') return { ...s, x: st.startX + dx, y: st.startY + dy }
+          if (st.mode === 'resize') {
+            return { ...s, ...calculateResize(st, false, dx, dy, e.shiftKey) }
+          }
+          return s
+        }))
+      }
+      if (st.targetType === 'image') {
+        setInsertedImages(prev => prev.map(img => {
+          if (img.id !== st.imageId) return img
+          if (st.mode === 'move') return { ...img, x: st.startX + dx, y: st.startY + dy }
+          if (st.mode === 'resize') {
+            return { ...img, ...calculateResize(st, true, dx, dy, e.shiftKey) }
+          }
+          return img
+        }))
+      }
+      if (st.targetType === 'crop') {
+        setCropState(prev => {
+          if (!prev || prev.imageId !== st.imageId) return prev;
+          const next = { ...prev };
+          if (st.handle.includes('n')) next.top = Math.max(0, Math.min(st.startTop + dy, st.imgH - next.bottom - 10));
+          if (st.handle.includes('s')) next.bottom = Math.max(0, Math.min(st.startBottom - dy, st.imgH - next.top - 10));
+          if (st.handle.includes('e')) next.right = Math.max(0, Math.min(st.startRight - dx, st.imgW - next.left - 10));
+          if (st.handle.includes('w')) next.left = Math.max(0, Math.min(st.startLeft + dx, st.imgW - next.right - 10));
+          return next;
+        });
+      }
+    }
+    const handleUp = () => { dragShapeRef.current = null }
+    window.addEventListener('mousemove', handleMove)
+    window.addEventListener('mouseup', handleUp)
+    return () => {
+      window.removeEventListener('mousemove', handleMove)
+      window.removeEventListener('mouseup', handleUp)
+    }
+  }, [zoomLevel])
+
+  // Escape key closes context menu
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setContextMenu(prev => prev.open ? { ...prev, open: false } : prev)
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [])
+
+  return {
+    shapes,
+    setShapes,
+    shapesRef,
+    insertedImages,
+    setInsertedImages,
+    insertedImagesRef,
+    activeShapeId,
+    setActiveShapeId,
+    activeImageId,
+    setActiveImageId,
+    drawMode,
+    setDrawMode,
+    cropState,
+    setCropState,
+    contextMenu,
+    setContextMenu,
+    resizeDialog,
+    setResizeDialog,
+    shapeContextMenu,
+    setShapeContextMenu,
+    unifiedTimeline,
+    unifiedRedoTimeline,
+    clearCanvasSelection,
+    setActiveMathField,
+    clearActiveMathField,
+    activeMathFieldRef,
+    contextMenuMathFieldRef,
+    contextMenuMathFieldTextareaRef,
+    contextMenuMathNodePosRef,
+    dragShapeRef,
+    drawStateRef,
+    blurAllEditors,
+    getShapeRect,
+    pushCanvasHistory,
+    onTextChangeTrack,
+    performUndo,
+    performRedo,
+    bringShapeToFront,
+    sendShapeToBack,
+    bringImageToFront,
+    sendImageToBack,
+    handleOpenResizeDialog,
+    applyCrop,
+    insertImageFromClipboard,
+    handleEditorCopy,
+    handleEditorCut,
+    handleEditorPaste,
+    handleSelectAll,
+    onCanvasMouseDown,
+    onCanvasClick,
+    handleImageMouseDown,
+    handleImageContextMenu,
+    handleShapeMouseDown,
+    handleShapeContextMenu,
+    handleResizeHandleMouseDown,
+    handleShapeResizeHandleMouseDown,
+    handleCropHandleMouseDown,
+    imageInsertInputRef
+  }
+}

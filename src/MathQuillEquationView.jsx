@@ -167,16 +167,17 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
       data-latex={node.attrs.latex || ''}
     >
       {selected && !isEditing && (
-        <span className="mathquill-floating-toolbar" onClick={(e) => e.stopPropagation()}>
+        <span className="mathquill-floating-toolbar" onMouseDown={(e) => e.stopPropagation()}>
           <span className="toolbar-item">
             <label>Fill:</label>
             <input
               type="color"
               value={node.attrs.fill === 'transparent' ? '#ffffff' : node.attrs.fill}
               onChange={(e) => updateAttributes({ fill: e.target.value })}
+              onMouseDown={(e) => e.stopPropagation()}
             />
             {node.attrs.fill !== 'transparent' && (
-              <button type="button" className="btn-clear" onClick={() => updateAttributes({ fill: 'transparent' })} title="Clear Fill">×</button>
+              <button type="button" className="btn-clear" onClick={(e) => { e.stopPropagation(); updateAttributes({ fill: 'transparent' }) }} title="Clear Fill">×</button>
             )}
           </span>
           <span className="toolbar-item">
@@ -185,9 +186,10 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
               type="color"
               value={node.attrs.stroke === 'transparent' ? '#3b82f6' : node.attrs.stroke}
               onChange={(e) => updateAttributes({ stroke: e.target.value, strokeWidth: node.attrs.strokeWidth || 1 })}
+              onMouseDown={(e) => e.stopPropagation()}
             />
             {node.attrs.stroke !== 'transparent' && (
-              <button type="button" className="btn-clear" onClick={() => updateAttributes({ stroke: 'transparent', strokeWidth: 0 })} title="Clear Outline">×</button>
+              <button type="button" className="btn-clear" onClick={(e) => { e.stopPropagation(); updateAttributes({ stroke: 'transparent', strokeWidth: 0 }) }} title="Clear Outline">×</button>
             )}
           </span>
           {node.attrs.stroke !== 'transparent' && (
@@ -249,15 +251,15 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
             setIsEditing(true)
           }}
           style={{
-            backgroundColor: node.attrs.fill || 'transparent',
+            backgroundColor: node.attrs.fill === 'transparent' ? 'transparent' : node.attrs.fill,
             borderColor:
-              node.attrs.strokeWidth && node.attrs.strokeWidth > 0 && node.attrs.stroke !== 'transparent'
+              node.attrs.stroke !== 'transparent' && node.attrs.strokeWidth && node.attrs.strokeWidth > 0
                 ? node.attrs.stroke
                 : 'transparent',
             borderWidth:
-              node.attrs.strokeWidth && node.attrs.strokeWidth > 0 && node.attrs.stroke !== 'transparent'
+              node.attrs.stroke !== 'transparent' && node.attrs.strokeWidth && node.attrs.strokeWidth > 0
                 ? `${node.attrs.strokeWidth}px`
-                : '1px',
+                : '0px',
             borderStyle: 'solid',
           }}
           className="mathquill-katex-confirmed"
