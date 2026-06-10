@@ -4,21 +4,27 @@ export function ContextMenu({
   contextMenu,
   shapes,
   insertedImages,
+  textBoxes,
   editor,
   pushCanvasHistory,
   setShapes,
   setInsertedImages,
+  setTextBoxes,
   setActiveShapeId,
   setActiveImageId,
+  setActiveTextBoxId,
   setCropState,
   bringShapeToFront,
   sendShapeToBack,
   bringImageToFront,
   sendImageToBack,
+  bringTextBoxToFront,
+  sendTextBoxToBack,
   handleOpenResizeDialog,
   handleEditorCopy,
   handleEditorCut,
   handleEditorPaste,
+  handleCopyForCanva,
   handleSelectAll,
   closeCtx,
 }) {
@@ -45,6 +51,11 @@ export function ContextMenu({
         <button className="ctx-item" onClick={() => { handleEditorPaste(); closeCtx() }}>
           <span className="ctx-label">Paste without formatting</span>
           <span className="ctx-shortcut">Ctrl+Shift+V</span>
+        </button>
+        <div className="ctx-separator" />
+        <button className="ctx-item" onClick={() => { handleCopyForCanva(); closeCtx() }}>
+          <span className="ctx-label">Copy as image</span>
+          <span className="ctx-shortcut">As Image</span>
         </button>
         {!isMathFocused && (
           <>
@@ -172,6 +183,30 @@ export function ContextMenu({
     )
   }
 
+  const renderTextBoxMenu = () => {
+    const textBox = textBoxes.find(tb => tb.id === contextMenu.targetId)
+    if (!textBox) return null
+    return (
+      <>
+        <button className="ctx-item" onClick={() => { bringTextBoxToFront(textBox.id); closeCtx() }}>
+          <span className="ctx-label">Bring to Front</span>
+        </button>
+        <button className="ctx-item" onClick={() => { sendTextBoxToBack(textBox.id); closeCtx() }}>
+          <span className="ctx-label">Send to Back</span>
+        </button>
+        <div className="ctx-separator" />
+        <button className="ctx-item ctx-danger" onClick={() => {
+          pushCanvasHistory()
+          setTextBoxes(prev => prev.filter(tb => tb.id !== textBox.id))
+          setActiveTextBoxId(null)
+          closeCtx()
+        }}>
+          <span className="ctx-label">Delete</span>
+        </button>
+      </>
+    )
+  }
+
   return (
     <div
       className="ctx-menu"
@@ -182,6 +217,7 @@ export function ContextMenu({
       {contextMenu.type === 'editor' && renderEditorMenu()}
       {contextMenu.type === 'shape' && renderShapeMenu()}
       {contextMenu.type === 'image' && renderImageMenu()}
+      {contextMenu.type === 'textbox' && renderTextBoxMenu()}
     </div>
   )
 }

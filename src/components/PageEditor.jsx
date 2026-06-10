@@ -11,32 +11,27 @@ import {
   TextAlign,
   TabStops,
 } from '../extensions/tiptapExtensions.js'
+import { PaginationExtension } from '../extensions/PaginationPlugin.js'
 
-function PageEditor({
-  id,
+function DocumentEditor({
   initialContent,
-  onFocus,
+  onEditorReady,
   onUpdate,
   onSelectionUpdate,
-  editorsRef,
-  onCheckFlow,
-  onBackspaceAtStart,
   onContextMenu,
+  onPageCountChange,
   hasActiveCanvas
 }) {
-  const checkTimerRef = useRef(null);
   const hasActiveCanvasRef = useRef(hasActiveCanvas);
+  const onEditorReadyRef = useRef(onEditorReady);
 
   useEffect(() => {
     hasActiveCanvasRef.current = hasActiveCanvas;
   }, [hasActiveCanvas]);
 
-  // Clean up timer on unmount
   useEffect(() => {
-    return () => {
-      if (checkTimerRef.current) clearTimeout(checkTimerRef.current);
-    };
-  }, []);
+    onEditorReadyRef.current = onEditorReady;
+  }, [onEditorReady]);
 
   const editor = useEditor({
     extensions: [
@@ -49,6 +44,9 @@ function PageEditor({
       FontFamily,
       TextAlign,
       TabStops,
+      PaginationExtension.configure({
+        onPageCountChange: onPageCountChange
+      }),
     ],
     content: initialContent,
     editorProps: {
@@ -59,44 +57,30 @@ function PageEditor({
         if (hasActiveCanvasRef.current) {
           return true; // Swallow all keys inside TipTap when a canvas shape or image is selected
         }
-        if (event.key === 'Backspace') {
-          const { selection } = view.state;
-          if (selection.empty && selection.anchor === 1) {
-            onBackspaceAtStart(id);
-            return true; // prevent default Backspace behavior
-          }
-        }
         return false;
       }
     },
     onUpdate({ editor }) {
-      onUpdate(id, editor.getJSON(), editor);
-
-      // Debounce the overflow and merge check by 300ms
-      if (checkTimerRef.current) clearTimeout(checkTimerRef.current);
-      checkTimerRef.current = setTimeout(() => {
-        onCheckFlow(id);
-      }, 300);
-    },
-    onFocus({ editor }) {
-      onFocus(id, editor);
+      if (onUpdate) {
+        onUpdate(editor.getJSON(), editor);
+      }
     },
     onSelectionUpdate({ editor }) {
       if (onSelectionUpdate) {
-        onSelectionUpdate(id, editor);
+        onSelectionUpdate(editor);
       }
     }
   });
 
-  // Keep the editorsRef map up-to-date
+  // Call onEditorReady when editor mounts/unmounts
   useEffect(() => {
     if (editor) {
-      editorsRef.current[id] = editor;
+      onEditorReadyRef.current(editor);
       return () => {
-        delete editorsRef.current[id];
+        onEditorReadyRef.current(null);
       };
     }
-  }, [editor, id, editorsRef]);
+  }, [editor]);
 
   return (
     <div
@@ -134,4 +118,4 @@ function PageEditor({
   );
 }
 
-export const MemoPageEditor = React.memo(PageEditor);
+export const MemoPageEditor = React.memo(DocumentEditor);

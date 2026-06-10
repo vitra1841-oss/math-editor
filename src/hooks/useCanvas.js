@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { roundCm, PAGE_WIDTH_PX } from '../constants/layout.js'
-import { copySelection, readPlainTextFromClipboard } from '../utils/clipboard.js'
+import { copySelection, readPlainTextFromClipboard, copySelectionAsImage } from '../utils/clipboard.js'
 
 export function useCanvas({
   currentWorkspaceId,
@@ -26,8 +26,17 @@ export function useCanvas({
     _setInsertedImages(value);
   }
 
+  const [textBoxes, _setTextBoxes] = useState([])
+  const textBoxesRef = useRef(textBoxes)
+  const setTextBoxes = (newTextBoxes) => {
+    const value = typeof newTextBoxes === 'function' ? newTextBoxes(textBoxesRef.current) : newTextBoxes;
+    textBoxesRef.current = value;
+    _setTextBoxes(value);
+  }
+
   const [activeShapeId, setActiveShapeId] = useState(null)
   const [activeImageId, setActiveImageId] = useState(null)
+  const [activeTextBoxId, setActiveTextBoxId] = useState(null)
   const [drawMode, setDrawMode] = useState(null)
   const [cropState, setCropState] = useState(null)
 
@@ -53,6 +62,7 @@ export function useCanvas({
   const clearCanvasSelection = useCallback(() => {
     setActiveShapeId(null)
     setActiveImageId(null)
+    setActiveTextBoxId(null)
   }, [])
 
   const setActiveMathField = useCallback((field, textarea) => {
@@ -132,7 +142,7 @@ export function useCanvas({
   const pushCanvasHistory = () => {
     const newUndoStack = [
       ...canvasHistoryRef.current,
-      { shapes: [...shapesRef.current], insertedImages: [...insertedImagesRef.current] }
+      { shapes: [...shapesRef.current], insertedImages: [...insertedImagesRef.current], textBoxes: [...textBoxesRef.current] }
     ].slice(-50);
     saveCanvasUndoHistory(newUndoStack);
     saveCanvasRedoHistory([]);
@@ -161,7 +171,7 @@ export function useCanvas({
 
         if (actionType === 'canvas') {
           if (canvasHistoryRef.current.length > 0) {
-            const currentSnapshot = { shapes: [...shapesRef.current], insertedImages: [...insertedImagesRef.current] };
+            const currentSnapshot = { shapes: [...shapesRef.current], insertedImages: [...insertedImagesRef.current], textBoxes: [...textBoxesRef.current] };
             const newRedoStack = [...canvasRedoHistoryRef.current, currentSnapshot].slice(-50);
             saveCanvasRedoHistory(newRedoStack);
 
@@ -170,8 +180,10 @@ export function useCanvas({
 
             setShapes(prev.shapes);
             setInsertedImages(prev.insertedImages);
+            setTextBoxes(prev.textBoxes || []);
             setActiveShapeId(null);
             setActiveImageId(null);
+            setActiveTextBoxId(null);
 
             saveUnifiedTimeline(nextTimeline);
             saveUnifiedRedoTimeline([...unifiedRedoTimeline, 'canvas'].slice(-100));
@@ -208,7 +220,7 @@ export function useCanvas({
 
         if (actionType === 'canvas') {
           if (canvasRedoHistoryRef.current.length > 0) {
-            const currentSnapshot = { shapes: [...shapesRef.current], insertedImages: [...insertedImagesRef.current] };
+            const currentSnapshot = { shapes: [...shapesRef.current], insertedImages: [...insertedImagesRef.current], textBoxes: [...textBoxesRef.current] };
             const newUndoStack = [...canvasHistoryRef.current, currentSnapshot].slice(-50);
             saveCanvasUndoHistory(newUndoStack);
 
@@ -217,8 +229,10 @@ export function useCanvas({
 
             setShapes(next.shapes);
             setInsertedImages(next.insertedImages);
+            setTextBoxes(next.textBoxes || []);
             setActiveShapeId(null);
             setActiveImageId(null);
+            setActiveTextBoxId(null);
 
             saveUnifiedRedoTimeline(nextRedoTimeline);
             saveUnifiedTimeline([...unifiedTimeline, 'canvas'].slice(-100));
@@ -502,6 +516,122 @@ export function useCanvas({
     }
   }
 
+  const handleCopyForCanva = async () => {
+    try {
+      if (editor) {
+        editor.commands.focus()
+        await copySelectionAsImage()
+      }
+    } catch (err) {
+      console.error('Failed to copy for Canva:', err)
+    }
+  }
+
+  // TextBox handlers
+  const insertTextBox = (x = 120, y = 120) => {
+    const textBoxId = `textbox-${Date.now()}`
+    pushCanvasHistory()
+    setTextBoxes(prev => [
+      ...prev,
+      {
+        id: textBoxId,
+        x,
+        y,
+        w: 200,
+        h: 100,
+        content: '',
+        fontFamily: 'Times New Roman',
+        fontSize: 16,
+        color: '#000000',
+        bold: false,
+        italic: false,
+        underline: false,
+      }
+    ])
+    setActiveTextBoxId(textBoxId)
+  }
+
+  const handleTextBoxMouseDown = (e, textBox) => {
+    if (drawMode) return
+    e.stopPropagation()
+    setActiveTextBoxId(textBox.id)
+    setActiveShapeId(null)
+    setActiveImageId(null)
+    blurAllEditors()
+    pushCanvasHistory()
+    dragShapeRef.current = {
+      targetType: 'textbox',
+      mode: 'move',
+      textBoxId: textBox.id,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      startX: textBox.x,
+      startY: textBox.y,
+    }
+  }
+
+  const handleTextBoxContextMenu = (e, textBox) => {
+    e.preventDefault()
+    e.stopPropagation()
+    setActiveTextBoxId(textBox.id)
+    setActiveShapeId(null)
+    setActiveImageId(null)
+    blurAllEditors()
+    setContextMenu({ open: true, x: e.clientX, y: e.clientY, targetId: textBox.id, type: 'textbox' })
+  }
+
+  const handleTextBoxResizeHandleMouseDown = (e, textBox, handle) => {
+    e.stopPropagation()
+    blurAllEditors()
+    dragShapeRef.current = {
+      targetType: 'textbox',
+      mode: 'resize',
+      handle,
+      textBoxId: textBox.id,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      startX: textBox.x,
+      startY: textBox.y,
+      startW: textBox.w,
+      startH: textBox.h,
+    }
+  }
+
+  const updateTextBoxContent = (textBoxId, content) => {
+    setTextBoxes(prev => prev.map(tb => tb.id === textBoxId ? { ...tb, content } : tb))
+  }
+
+  const updateTextBoxStyle = (textBoxId, style, value) => {
+    setTextBoxes(prev => {
+      const tb = prev.find(t => t.id === textBoxId)
+      if (!tb || tb[style] === value) return prev // 🔥 RETURN SAME ARRAY
+
+      return prev.map(t =>
+        t.id === textBoxId
+          ? { ...t, [style]: value }
+          : t
+      )
+    })
+  }
+
+  const bringTextBoxToFront = (id) => {
+    pushCanvasHistory()
+    setTextBoxes(prev => {
+      const target = prev.find(tb => tb.id === id)
+      if (!target) return prev
+      return [...prev.filter(tb => tb.id !== id), target]
+    })
+  }
+
+  const sendTextBoxToBack = (id) => {
+    pushCanvasHistory()
+    setTextBoxes(prev => {
+      const target = prev.find(tb => tb.id === id)
+      if (!target) return prev
+      return [target, ...prev.filter(tb => tb.id !== id)]
+    })
+  }
+
   const onCanvasMouseDown = (e) => {
     setShapeContextMenu({ open: false, x: 0, y: 0, targetId: null, targetType: null })
     setActiveShapeId(null)
@@ -625,6 +755,10 @@ export function useCanvas({
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') {
         return;
       }
+      // Guard: if active element is contentEditable (textbox in editing mode), skip delete handler
+      if (document.activeElement && document.activeElement.getAttribute('contentEditable') === 'true') {
+        return;
+      }
       const cmdOrCtrl = e.metaKey || e.ctrlKey;
 
       if ((e.key === 'Delete' || e.key === 'Backspace') && !cmdOrCtrl) {
@@ -640,6 +774,13 @@ export function useCanvas({
           pushCanvasHistory()
           setShapes(prev => prev.filter(s => s.id !== activeShapeId));
           setActiveShapeId(null);
+          return;
+        }
+        if (activeTextBoxId) {
+          e.preventDefault();
+          pushCanvasHistory()
+          setTextBoxes(prev => prev.filter(tb => tb.id !== activeTextBoxId));
+          setActiveTextBoxId(null);
           return;
         }
       }
@@ -812,6 +953,16 @@ export function useCanvas({
           return img
         }))
       }
+      if (st.targetType === 'textbox') {
+        setTextBoxes(prev => prev.map(tb => {
+          if (tb.id !== st.textBoxId) return tb
+          if (st.mode === 'move') return { ...tb, x: st.startX + dx, y: st.startY + dy }
+          if (st.mode === 'resize') {
+            return { ...tb, ...calculateResize(st, false, dx, dy, e.shiftKey) }
+          }
+          return tb
+        }))
+      }
       if (st.targetType === 'crop') {
         setCropState(prev => {
           if (!prev || prev.imageId !== st.imageId) return prev;
@@ -851,10 +1002,15 @@ export function useCanvas({
     insertedImages,
     setInsertedImages,
     insertedImagesRef,
+    textBoxes,
+    setTextBoxes,
+    textBoxesRef,
     activeShapeId,
     setActiveShapeId,
     activeImageId,
     setActiveImageId,
+    activeTextBoxId,
+    setActiveTextBoxId,
     drawMode,
     setDrawMode,
     cropState,
@@ -886,13 +1042,22 @@ export function useCanvas({
     sendShapeToBack,
     bringImageToFront,
     sendImageToBack,
+    bringTextBoxToFront,
+    sendTextBoxToBack,
     handleOpenResizeDialog,
     applyCrop,
     insertImageFromClipboard,
     handleEditorCopy,
     handleEditorCut,
     handleEditorPaste,
+    handleCopyForCanva,
     handleSelectAll,
+    insertTextBox,
+    handleTextBoxMouseDown,
+    handleTextBoxContextMenu,
+    handleTextBoxResizeHandleMouseDown,
+    updateTextBoxContent,
+    updateTextBoxStyle,
     onCanvasMouseDown,
     onCanvasClick,
     handleImageMouseDown,

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react'
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react'
 import { GoogleGenerativeAI } from '@google/generative-ai'
 import {
   PAGE_WIDTH_PX,
@@ -16,6 +16,7 @@ import { MemoPageEditor } from './components/PageEditor.jsx'
 import { RibbonToolbar } from './components/RibbonToolbar.jsx'
 import { ContextMenu } from './components/ContextMenu.jsx'
 import { ResizeDialog } from './components/ResizeDialog.jsx'
+import { TextBoxShape } from './components/TextBoxShape.jsx'
 import './App.css'
 
 /* -------------------------------------------------------------------------
@@ -36,11 +37,14 @@ export default function App() {
   // ── Editor state ──────────────────────────────────────────────────────
   const [activeEditor, setActiveEditor] = useState(null)
   const [zoomLevel, setZoomLevel] = useState(100)
+  const [pageCount, setPageCount] = useState(1)
   const [currentFontFamily, setCurrentFontFamily] = useState('')
   const [currentFontSize, setCurrentFontSize] = useState(16)
   const currentFontFamilyRef = useRef('')
   const currentFontSizeRef = useRef(16)
-  const editorsRef = useRef({})
+  const editorRef = useRef(null)
+  const canvasDataRef = useRef({ shapesRef: { current: [] }, insertedImagesRef: { current: [] }, textBoxesRef: { current: [] } })
+  const onWorkspaceLoadedRef = useRef(null)
 
   // ── Ruler / Tab state ─────────────────────────────────────────────────
   const horizontalRulerRef = useRef(null)
@@ -48,24 +52,11 @@ export default function App() {
   const [tabDialog, setTabDialog] = useState({ open: false, index: -1, positionCm: 0, leader: 'none' })
 
   // ── Canvas hook ──────────────────────────────────────────────────────
-  const canvas = useCanvas({
-    currentWorkspaceId: 'placeholder', // will be updated below
-    editor: activeEditor,
-    zoomLevel,
-    editorsRef,
-    setActiveEditor,
-    activePageId: 'page-1',
-  })
-
   // ── Workspace hook ───────────────────────────────────────────────────
   const workspace = useWorkspace({
-    getCanvasData: () => ({ shapes: canvas.shapesRef.current, insertedImages: canvas.insertedImagesRef.current }),
-    onWorkspaceLoaded: ({ shapes, insertedImages }) => {
-      canvas.setShapes(shapes)
-      canvas.setInsertedImages(insertedImages)
-    },
-    editorsRef,
-    setActiveEditor,
+    getCanvasData: () => ({ shapes: canvasDataRef.current.shapesRef.current, insertedImages: canvasDataRef.current.insertedImagesRef.current, textBoxes: canvasDataRef.current.textBoxesRef.current }),
+    onWorkspaceLoaded: (data) => onWorkspaceLoadedRef.current?.(data),
+    editorRef,
   })
 
   // Use the real workspace ID in canvas (pass it via ref pattern)
@@ -73,17 +64,37 @@ export default function App() {
     currentWorkspaceId: workspace.currentWorkspaceId,
     editor: activeEditor,
     zoomLevel,
-    editorsRef,
+    editorsRef: { current: {} }, // compatibility shim
     setActiveEditor,
-    activePageId: workspace.activePageId,
+    activePageId: 'page-1',
   })
+
+  useEffect(() => {
+    canvasDataRef.current = canvasWithWorkspace
+    onWorkspaceLoadedRef.current = ({ shapes, insertedImages, textBoxes }) => {
+      canvasWithWorkspace.setShapes(shapes)
+      canvasWithWorkspace.setInsertedImages(insertedImages)
+      canvasWithWorkspace.setTextBoxes(textBoxes || [])
+    }
+  }, [])
+
+  useLayoutEffect(() => {
+    canvasDataRef.current = canvasWithWorkspace
+    onWorkspaceLoadedRef.current = ({ shapes, insertedImages, textBoxes }) => {
+      canvasWithWorkspace.setShapes(shapes)
+      canvasWithWorkspace.setInsertedImages(insertedImages)
+      canvasWithWorkspace.setTextBoxes(textBoxes || [])
+    }
+  }, [canvasWithWorkspace])
 
   // We use canvasWithWorkspace as the authoritative canvas state
   const {
     shapes, setShapes, shapesRef,
     insertedImages, setInsertedImages, insertedImagesRef,
+    textBoxes, setTextBoxes, textBoxesRef,
     activeShapeId, setActiveShapeId,
     activeImageId, setActiveImageId,
+    activeTextBoxId, setActiveTextBoxId,
     drawMode, setDrawMode,
     cropState, setCropState,
     contextMenu, setContextMenu,
@@ -95,43 +106,35 @@ export default function App() {
     blurAllEditors, getShapeRect, pushCanvasHistory,
     onTextChangeTrack, performUndo, performRedo,
     bringShapeToFront, sendShapeToBack, bringImageToFront, sendImageToBack,
+    bringTextBoxToFront, sendTextBoxToBack,
     handleOpenResizeDialog, applyCrop, insertImageFromClipboard,
-    handleEditorCopy, handleEditorCut, handleEditorPaste, handleSelectAll,
+    handleEditorCopy, handleEditorCut, handleEditorPaste, handleCopyForCanva, handleSelectAll,
+    insertTextBox, handleTextBoxMouseDown, handleTextBoxContextMenu, handleTextBoxResizeHandleMouseDown,
+    updateTextBoxContent, updateTextBoxStyle,
     imageInsertInputRef,
   } = canvasWithWorkspace
 
   const {
-    pages, setPages, activePageId, setActivePageId, restoreCounter,
+    content, restoreCounter,
     saveStatus, currentWorkspaceId, setCurrentWorkspaceId,
     workspaceTitle, setWorkspaceTitle, workspacesList,
-    isTransitioning, isRestoringRef, pagesRef, workspaceTitleRef,
+    isTransitioning, isRestoringRef, workspaceTitleRef,
     triggerAutoSave, handleNewWorkspace, switchWorkspace, deleteCurrentWorkspace,
-    onPageContentChange, onBackspaceAtStart,
+    onContentChange,
   } = workspace
 
-  // Sync shapes/images triggers auto-save when they change
+  // Sync shapes/images/textBoxes triggers auto-save when they change
   useEffect(() => {
     if (!isRestoringRef.current) triggerAutoSave()
-  }, [shapes, insertedImages, workspaceTitle])
+  }, [shapes, insertedImages, textBoxes, workspaceTitle])
 
   const editor = activeEditor
-  const pageCount = pages.length
-  const hasActiveCanvas = !!(activeShapeId || activeImageId)
+  const hasActiveCanvas = !!(activeShapeId || activeImageId || activeTextBoxId)
 
   // ── Resolve active editor ─────────────────────────────────────────────
   const resolveEditor = useCallback(() => {
-    return (
-      activeEditor ??
-      editorsRef.current[activePageId] ??
-      Object.values(editorsRef.current)[0] ??
-      null
-    )
-  }, [activeEditor, activePageId])
-
-  useEffect(() => {
-    const pageEditor = editorsRef.current[activePageId]
-    if (pageEditor) setActiveEditor(pageEditor)
-  }, [activePageId, pages.length, restoreCounter])
+    return editorRef.current ?? activeEditor ?? null
+  }, [activeEditor])
 
   // ── Tab Stops helpers ─────────────────────────────────────────────────
   const getRulerXFromClientX = (clientX) => {
@@ -171,9 +174,10 @@ export default function App() {
 
   // ── Add page / insert template ─────────────────────────────────────────
   const handleAddPage = () => {
-    const newPageId = `page-${Date.now()}`
-    setPages(prev => [...prev, { id: newPageId, content: { type: 'doc', content: [{ type: 'paragraph' }] } }])
-    setActivePageId(newPageId)
+    // Với single-editor: focus cuối tài liệu để "thêm trang" mới
+    if (editorRef.current) {
+      editorRef.current.chain().focus('end').run()
+    }
   }
 
   const insertTemplate = (latex) => {
@@ -181,40 +185,27 @@ export default function App() {
     editor.chain().focus().insertEquation({ latex }).run()
   }
 
-  // ── Stable callbacks for MemoPageEditor ───────────────────────────────
-  const onPageContentChangeRef = useRef(null)
-  onPageContentChangeRef.current = onPageContentChange
-
-  const onBackspaceAtStartRef = useRef(null)
-  onBackspaceAtStartRef.current = onBackspaceAtStart
-
-  const checkPageFlowAndMergeRef = useRef(null)
-
+  // ── Stable callbacks for MemoPageEditor (single-instance) ─────────────
   const onTextChangeTrackRef = useRef(null)
   onTextChangeTrackRef.current = onTextChangeTrack
 
-  const stableOnUpdate = useCallback((pageId, json, editorInstance) => {
-    onPageContentChangeRef.current(pageId, json)
+  const stableOnEditorReady = useCallback((editorInstance) => {
+    editorRef.current = editorInstance
+    setActiveEditor(editorInstance)
+  }, [])
+
+  const stableOnPageCountChange = useCallback((count) => {
+    setPageCount(count)
+  }, [])
+
+  const stableOnUpdate = useCallback((json, editorInstance) => {
+    onContentChange(json)
     if (editorInstance && editorInstance.can().undo()) {
       if (onTextChangeTrackRef.current) onTextChangeTrackRef.current()
     }
   }, [])
 
-  const stableOnBackspaceAtStart = useCallback((pageId) => {
-    onBackspaceAtStartRef.current(pageId)
-  }, [])
-
-  const stableOnCheckFlow = useCallback((pageId) => {
-    if (checkPageFlowAndMergeRef.current) checkPageFlowAndMergeRef.current(pageId)
-  }, [])
-
-  const stableOnFocus = useCallback((pageId, editorInstance) => {
-    setActivePageId(pageId)
-    setActiveEditor(editorInstance)
-  }, [])
-
-  const stableOnSelectionUpdate = useCallback((pageId, editorInstance) => {
-    setActivePageId(pageId)
+  const stableOnSelectionUpdate = useCallback((editorInstance) => {
     setActiveEditor(editorInstance)
 
     const family = editorInstance.getAttributes('textStyle').fontFamily || ''
@@ -351,7 +342,7 @@ export default function App() {
     if (!apiKey) { setErrorMsg('API key is not configured in .env'); setIsLoading(false); return }
 
     const isGroq = apiKey.startsWith('gsk_')
-    let equations
+    let items
 
     try {
       if (isGroq) {
@@ -362,7 +353,7 @@ export default function App() {
           body: JSON.stringify({
             model: 'meta-llama/llama-4-scout-17b-16e-instruct',
             messages: [{ role: 'user', content: [
-              { type: 'text', text: 'Extract all math equations in this image as a JSON array of LaTeX strings. Return a JSON object with a single key "equations" containing the array.' },
+              { type: 'text', text: 'Extract all text and math equations from this image in order. Return a JSON array of objects, where each object represents a separate line or paragraph of the document in the image. Follow these rules for the JSON objects: 1) For a line containing only plain text, return: {"text": "plain text content"}. 2) For a line containing both text and a mathematical equation (like "b) Chứng minh: BD.CE = DE^2/4"), return: {"text": "text content before equation", "equations": "LaTeX string of the equation"}. 3) For a line containing only a mathematical equation, return: {"equations": "LaTeX string of the equation"}. Do NOT include LaTeX commands or mathematical formulas inside the "text" field. In the "equations" field, write the formula as a clean LaTeX string. Do NOT wrap it in $, $$, or any LaTeX delimiters. Preserve the exact layout and line breaks of the original image.' },
               { type: 'image_url', image_url: { url: `data:${file.type};base64,${base64Data}` } }
             ]}],
             response_format: { type: 'json_object' }
@@ -375,8 +366,15 @@ export default function App() {
         const data = await response.json()
         const content = data.choices?.[0]?.message?.content
         if (!content) throw new Error('No content returned from Groq API')
+        console.log('Raw LLM Response (Groq):', content)
         const parsed = JSON.parse(content)
-        equations = parsed.equations || parsed
+        // Handle different response structures from Groq
+        items = parsed.equations || parsed.items || parsed
+        // If parsed is an object with unknown keys, try to find the array
+        if (!Array.isArray(items)) {
+          const arrayKey = Object.keys(parsed).find(key => Array.isArray(parsed[key]))
+          if (arrayKey) items = parsed[arrayKey]
+        }
       } else {
         const genAI = new GoogleGenerativeAI(apiKey)
         const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash-lite' })
@@ -386,22 +384,55 @@ export default function App() {
           reader.onerror = reject
           reader.readAsDataURL(file)
         })
-        const result = await model.generateContent(['Extract all math equations in this image as a JSON array of LaTeX strings. Example: ["x^2=y"]. Return only the raw JSON array.', imagePart])
-        let cleanedText = result.response.text().trim().replace(/```[a-zA-Z]*\n?/g, '').replace(/```/g, '').trim()
+        const result = await model.generateContent(['Extract all text and math equations from this image in order. Return a JSON array of objects, where each object represents a separate line or paragraph of the document in the image. Follow these rules for the JSON objects: 1) For a line containing only plain text, return: {"text": "plain text content"}. 2) For a line containing both text and a mathematical equation (like "b) Chứng minh: BD.CE = DE^2/4"), return: {"text": "text content before equation", "equations": "LaTeX string of the equation"}. 3) For a line containing only a mathematical equation, return: {"equations": "LaTeX string of the equation"}. Do NOT include LaTeX commands or mathematical formulas inside the "text" field. In the "equations" field, write the formula as a clean LaTeX string. Do NOT wrap it in $, $$, or any LaTeX delimiters. Preserve the exact layout and line breaks of the original image. Return only the raw JSON array.', imagePart])
+        const responseText = result.response.text()
+        console.log('Raw LLM Response (Gemini):', responseText)
+        let cleanedText = responseText.trim().replace(/```[a-zA-Z]*\n?/g, '').replace(/```/g, '').trim()
         const arrayMatch = cleanedText.match(/\[[\s\S]*\]/)
-        if (arrayMatch) { equations = JSON.parse(arrayMatch[0]) }
+        if (arrayMatch) { items = JSON.parse(arrayMatch[0]) }
         else throw new Error('No valid JSON array found in Gemini response.')
       }
 
-      if (!Array.isArray(equations) || equations.length === 0) { setErrorMsg('No equations found in image'); return }
+      const flatItems = items.flat(Infinity).filter(item => item && typeof item === 'object')
+      if (flatItems.length === 0) { setErrorMsg('No content found in image'); return }
 
       let chain = ocrEditor.chain().focus()
       let insertedCount = 0
-      equations.forEach((latex) => {
-        const cleanedLatex = normalizeLatex(latex)
-        if (!cleanedLatex) return
-        chain = chain.insertContent({ type: 'mathQuillEquation', attrs: { latex: cleanedLatex } }).insertContent('<p></p>')
-        insertedCount++
+      flatItems.forEach((item) => {
+        const paragraphNodes = []
+
+        if (item.text) {
+          let cleanTextStr = item.text
+            .replace(/\$/g, '') // Remove any accidental $ symbols
+            .replace(/\\[{}]/g, '') // Remove escaped braces
+            .replace(/[{}]/g, '') // Remove remaining braces
+            .trim()
+
+          if (cleanTextStr) {
+            paragraphNodes.push({
+              type: 'text',
+              text: cleanTextStr + (item.equations ? ' ' : '') // Add space before equation if exists
+            })
+          }
+        }
+
+        if (item.equations && item.equations.trim()) {
+          const cleanedLatex = normalizeLatex(item.equations)
+          if (cleanedLatex) {
+            paragraphNodes.push({
+              type: 'mathQuillEquation',
+              attrs: { latex: cleanedLatex }
+            })
+          }
+        }
+
+        if (paragraphNodes.length > 0) {
+          chain = chain.insertContent({
+            type: 'paragraph',
+            content: paragraphNodes
+          })
+          insertedCount++
+        }
       })
       chain.run()
       setSuccessCount(insertedCount)
@@ -535,6 +566,7 @@ export default function App() {
           setInsertedImages={setInsertedImages}
           pushCanvasHistory={pushCanvasHistory}
           insertTemplate={insertTemplate}
+          insertTextBox={insertTextBox}
           currentFontFamily={currentFontFamily}
           setCurrentFontFamily={setCurrentFontFamily}
           currentFontSize={currentFontSize}
@@ -590,7 +622,7 @@ export default function App() {
             style={{ zoom: zoomLevel / 100, display: 'flex', flexDirection: 'row', justifyContent: 'flex-start', alignItems: 'stretch', overflow: 'visible', height: 'auto' }}
           >
             {/* Vertical Ruler */}
-            {editor && (
+            {true && (
               <div className="vertical-ruler" style={{ position: 'sticky', top: '154px', marginTop: '72px', alignSelf: 'flex-start', width: '24px', backgroundColor: '#f3f4f6', borderRight: '1px solid #e5e7eb', userSelect: 'none', boxSizing: 'border-box', flexShrink: 0, height: 'calc(100vh - 154px)' }}>
                 <svg width="24" height={pageCount * (PAGE_HEIGHT_PX + 20)} style={{ display: 'block' }}>
                   {renderVerticalTicks()}
@@ -601,7 +633,7 @@ export default function App() {
             {/* Canvas Area Column */}
             <div className="canvas-area-column" style={{ flexGrow: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', boxSizing: 'border-box', overflow: 'visible' }}>
               {/* Horizontal Ruler */}
-              {editor && (
+              {true && (
                 <div className="horizontal-ruler-outer" style={{ width: `${PAGE_WIDTH_PX}px`, height: '28px', backgroundColor: '#ffffff', borderBottom: '1px solid #d1d5db', display: 'flex', userSelect: 'none', boxSizing: 'border-box', position: 'sticky', top: `${126 * 100 / zoomLevel}px`, zIndex: 999, left: '12px', borderRadius: '4px', boxShadow: '0 4px 10px rgba(0, 0, 0, 0.05)' }}>
                   <div
                     className="horizontal-ruler-inner"
@@ -641,6 +673,7 @@ export default function App() {
                   setShapeContextMenu({ open: false, x: 0, y: 0, targetId: null, targetType: null })
                   setActiveShapeId(null)
                   setActiveImageId(null)
+                  setActiveTextBoxId(null)
                   if (!drawMode || e.button !== 0) return
                   e.preventDefault()
                   const rect = e.currentTarget.getBoundingClientRect()
@@ -651,29 +684,26 @@ export default function App() {
                   setShapes(prev => [...prev, { id: shapeId, type: drawMode, x, y, w: 1, h: 1, fill: 'rgba(59,130,246,0.2)', stroke: '#1d4ed8' }])
                   canvasWithWorkspace.drawStateRef.current = { shapeId, shapeType: drawMode, startX: x, startY: y, wrapperRect: rect }
                 }}
-                onClick={() => {
+                onClick={(e) => {
+                  if (e.target !== e.currentTarget) return
                   setActiveShapeId(null)
                   setActiveImageId(null)
+                  setActiveTextBoxId(null)
                   if (editor && !drawMode) editor.commands.focus()
                 }}
                 style={{ position: 'relative', width: `${PAGE_WIDTH_PX}px`, flexShrink: 0, margin: '72px auto 180px', display: 'flex', flexDirection: 'column', gap: '20px', cursor: drawMode ? 'crosshair' : 'text', overflow: 'visible', backgroundColor: 'transparent', boxShadow: 'none', boxSizing: 'border-box' }}
               >
-                {/* Multi-page TipTap editors */}
-                {pages.map((page) => (
-                  <MemoPageEditor
-                    key={`${page.id}-${restoreCounter}`}
-                    id={page.id}
-                    initialContent={page.content}
-                    onFocus={stableOnFocus}
-                    onUpdate={stableOnUpdate}
-                    onSelectionUpdate={stableOnSelectionUpdate}
-                    editorsRef={editorsRef}
-                    onCheckFlow={stableOnCheckFlow}
-                    onBackspaceAtStart={stableOnBackspaceAtStart}
-                    onContextMenu={stableOnContextMenu}
-                    hasActiveCanvas={hasActiveCanvas}
-                  />
-                ))}
+                {/* Single TipTap editor with pagination */}
+                <MemoPageEditor
+                  key={restoreCounter}
+                  initialContent={content}
+                  onEditorReady={stableOnEditorReady}
+                  onUpdate={stableOnUpdate}
+                  onSelectionUpdate={stableOnSelectionUpdate}
+                  onContextMenu={stableOnContextMenu}
+                  onPageCountChange={stableOnPageCountChange}
+                  hasActiveCanvas={hasActiveCanvas}
+                />
 
                 {/* Inserted Images */}
                 {insertedImages.map((img) => {
@@ -739,12 +769,12 @@ export default function App() {
                       onMouseDown={(e) => {
                         if (drawMode) return
                         e.stopPropagation()
-                        setActiveShapeId(shape.id); setActiveImageId(null); blurAllEditors(); pushCanvasHistory()
+                        setActiveShapeId(shape.id); setActiveImageId(null); setActiveTextBoxId(null); blurAllEditors(); pushCanvasHistory()
                         canvasWithWorkspace.dragShapeRef.current = { targetType: 'shape', mode: 'move', shapeId: shape.id, startClientX: e.clientX, startClientY: e.clientY, startX: shape.x, startY: shape.y }
                       }}
                       onContextMenu={(e) => {
                         e.preventDefault(); e.stopPropagation()
-                        setActiveShapeId(shape.id); setActiveImageId(null); blurAllEditors()
+                        setActiveShapeId(shape.id); setActiveImageId(null); setActiveTextBoxId(null); blurAllEditors()
                         setContextMenu({ open: true, x: e.clientX, y: e.clientY, targetId: shape.id, type: 'shape' })
                       }}
                       style={{ position: 'absolute', left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px`, zIndex: 500, cursor: drawMode ? 'crosshair' : 'move' }}
@@ -764,6 +794,21 @@ export default function App() {
                     </div>
                   )
                 })}
+
+                {/* Text Boxes */}
+                {textBoxes.map((textBox) => (
+                  <TextBoxShape
+                    key={textBox.id}
+                    textBox={textBox}
+                    isSelected={activeTextBoxId === textBox.id}
+                    onMouseDown={(e) => handleTextBoxMouseDown(e, textBox)}
+                    onContextMenu={(e) => handleTextBoxContextMenu(e, textBox)}
+                    onResizeHandleMouseDown={handleTextBoxResizeHandleMouseDown}
+                    onUpdateContent={updateTextBoxContent}
+                    onUpdateStyle={updateTextBoxStyle}
+                    onClick={(e) => e.stopPropagation()}
+                  />
+                ))}
               </div>
             </div>
           </main>
@@ -793,7 +838,7 @@ export default function App() {
               </div>
               <input type="file" ref={fileInputRef} onChange={(e) => { const file = e.target.files?.[0]; if (file) processImageFile(file); e.target.value = '' }} accept="image/png, image/jpeg" style={{ display: 'none' }} />
               {isLoading && <div className="pane-loading-bar"><span className="spinner" />Analyzing equations...</div>}
-              {successCount !== null && <div className="pane-success-banner"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="success-icon"><polyline points="20 6 9 17 4 12"></polyline></svg><span>{successCount} equation{successCount !== 1 ? 's' : ''} inserted.</span></div>}
+              {successCount !== null && <div className="pane-success-banner"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="success-icon"><polyline points="20 6 9 17 4 12"></polyline></svg><span>Inserted to canvas</span></div>}
               {errorMsg && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', margin: '8px 0' }}>
                   <div className="pane-error-banner" style={{ margin: 0 }}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="error-icon" style={{ flexShrink: 0 }}><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg><span>{errorMsg}</span></div>
@@ -810,21 +855,27 @@ export default function App() {
           contextMenu={contextMenu}
           shapes={shapes}
           insertedImages={insertedImages}
+          textBoxes={textBoxes}
           editor={editor}
           pushCanvasHistory={pushCanvasHistory}
           setShapes={setShapes}
           setInsertedImages={setInsertedImages}
+          setTextBoxes={setTextBoxes}
           setActiveShapeId={setActiveShapeId}
           setActiveImageId={setActiveImageId}
+          setActiveTextBoxId={setActiveTextBoxId}
           setCropState={setCropState}
           bringShapeToFront={bringShapeToFront}
           sendShapeToBack={sendShapeToBack}
           bringImageToFront={bringImageToFront}
           sendImageToBack={sendImageToBack}
+          bringTextBoxToFront={bringTextBoxToFront}
+          sendTextBoxToBack={sendTextBoxToBack}
           handleOpenResizeDialog={handleOpenResizeDialog}
           handleEditorCopy={handleEditorCopy}
           handleEditorCut={handleEditorCut}
           handleEditorPaste={handleEditorPaste}
+          handleCopyForCanva={handleCopyForCanva}
           handleSelectAll={handleSelectAll}
           closeCtx={closeCtx}
         />
