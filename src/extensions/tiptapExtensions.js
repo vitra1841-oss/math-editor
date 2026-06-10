@@ -1,4 +1,4 @@
-import { Mark, Extension } from '@tiptap/core'
+import { Mark, Node, Extension } from '@tiptap/core'
 import {
   CM_PX,
   FIXED_LEFT_PADDING_PX,
@@ -288,6 +288,41 @@ export const TabStops = Extension.create({
   },
 })
 
+export const PageBreak = Node.create({
+  name: 'pageBreak',
+  group: 'block',
+  atom: true,
+  isolating: true,
+  selectable: false,
+  draggable: false,
+
+  parseHTML() {
+    return [
+      {
+        tag: 'div[data-page-break="true"]',
+      },
+    ]
+  },
+
+  renderHTML({ HTMLAttributes }) {
+    return ['div', { ...HTMLAttributes, 'data-page-break': 'true', class: 'page-break-node' }]
+  },
+
+  addCommands() {
+    return {
+      insertPageBreak:
+        () =>
+        ({ chain }) =>
+          chain()
+            .insertContent([
+              { type: this.name },
+              { type: 'paragraph' },
+            ])
+            .run(),
+    }
+  },
+})
+
 export const editorExtensions = [
   CustomUnderline,
   TextColor,
@@ -296,4 +331,5 @@ export const editorExtensions = [
   FontFamily,
   TextAlign,
   TabStops,
+  PageBreak,
 ]

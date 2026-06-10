@@ -2,15 +2,7 @@ import React, { useEffect, useRef } from 'react'
 import { useEditor, EditorContent } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import { MathEquation } from '../MathEquation'
-import {
-  CustomUnderline,
-  TextColor,
-  TextHighlight,
-  FontSize,
-  FontFamily,
-  TextAlign,
-  TabStops,
-} from '../extensions/tiptapExtensions.js'
+import { editorExtensions } from '../extensions/tiptapExtensions.js'
 import { PaginationExtension } from '../extensions/PaginationPlugin.js'
 
 function DocumentEditor({
@@ -20,7 +12,8 @@ function DocumentEditor({
   onSelectionUpdate,
   onContextMenu,
   onPageCountChange,
-  hasActiveCanvas
+  hasActiveCanvas,
+  pageCount
 }) {
   const hasActiveCanvasRef = useRef(hasActiveCanvas);
   const onEditorReadyRef = useRef(onEditorReady);
@@ -37,13 +30,7 @@ function DocumentEditor({
     extensions: [
       StarterKit,
       MathEquation,
-      CustomUnderline,
-      TextColor,
-      TextHighlight,
-      FontSize,
-      FontFamily,
-      TextAlign,
-      TabStops,
+      ...editorExtensions,
       PaginationExtension.configure({
         onPageCountChange: onPageCountChange
       }),
@@ -85,6 +72,7 @@ function DocumentEditor({
   return (
     <div
       className="page-editor-container"
+      style={{ height: `${(pageCount || 1) * 1143 - 20}px` }}
       onContextMenu={(e) => {
         if (onContextMenu) {
           onContextMenu(e, editor);

@@ -111,7 +111,10 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
       clearTimeout(focusTimer)
       clearActiveMathField(mathField)
     }
-  }, [isEditing, node.attrs.latex, setActiveMathField, clearActiveMathField])
+  // Intentionally omit node.attrs.latex:
+  // it is only needed when entering edit mode, and including it can re-run
+  // this effect during confirm/updateAttribute cycles while isEditing is still true.
+  }, [isEditing, setActiveMathField, clearActiveMathField])
 
   useEffect(() => {
     if (!isEditing) return

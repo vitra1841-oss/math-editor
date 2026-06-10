@@ -1,6 +1,6 @@
-import React, { useRef } from 'react'
+import React, { forwardRef, useRef } from 'react'
 
-export function TaskPane({
+export const TaskPane = forwardRef(function TaskPane({
   isPaneOpen,
   isLoading,
   errorMsg,
@@ -10,106 +10,46 @@ export function TaskPane({
   lastProcessedFile,
   processImageFile,
   setIsDragging,
-}) {
+  onClose,
+}, ref) {
   const fileInputRef = useRef(null)
-
-  const handleDragOver = (e) => {
-    e.preventDefault()
-    setIsDragging(true)
-  }
-
-  const handleDragLeave = () => {
-    setIsDragging(false)
-  }
-
-  const handleDrop = (e) => {
-    e.preventDefault()
-    setIsDragging(false)
-    const file = e.dataTransfer.files?.[0]
-    if (file && file.type.startsWith('image/')) {
-      processImageFile(file)
-    }
-  }
-
-  const handleFileSelect = (event) => {
-    const file = event.target.files?.[0]
-    if (file) processImageFile(file)
-    event.target.value = ''
-  }
 
   if (!isPaneOpen) return null
 
   return (
-    <div className="task-pane" ref={null}>
+    <aside ref={ref} className={`math-task-pane ${isPaneOpen ? 'is-open' : ''}`} style={{ top: '154px' }}>
       <div className="pane-header">
-        <h3>Import from Image</h3>
-        <p className="pane-subtitle">Extract math equations from an image using AI vision (Groq or Gemini)</p>
+        <h3 className="pane-title">Import from Image</h3>
+        <button onClick={onClose} className="btn-close-pane" title="Close Panel">{'×'}</button>
       </div>
-
-      <div
-        className={`drop-zone ${isDragging ? 'dragging' : ''}`}
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
-        onDrop={handleDrop}
-        onClick={() => fileInputRef.current?.click()}
-      >
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/*"
-          style={{ display: 'none' }}
-          onChange={handleFileSelect}
-        />
-        {imagePreview ? (
-          <img src={imagePreview} alt="Preview" className="drop-zone-preview" />
-        ) : (
-          <div className="drop-zone-placeholder">
-            <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-              <rect x="3" y="3" width="18" height="18" rx="2" />
-              <circle cx="8.5" cy="8.5" r="1.5" />
-              <polyline points="21 15 16 10 5 21" />
-            </svg>
-            <p>Drop image here or click to browse</p>
-            <p style={{ fontSize: '11px', color: '#9ca3af' }}>You can also paste (Ctrl+V) an image</p>
-          </div>
-        )}
-      </div>
-
-      {isLoading && (
-        <div className="pane-status loading">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="spin">
-            <polyline points="23 4 23 10 17 10" /><polyline points="1 20 1 14 7 14" />
-            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-          </svg>
-          <span>Analyzing image with AI...</span>
-        </div>
-      )}
-
-      {errorMsg && (
-        <div className="pane-status error">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" />
-          </svg>
-          <span>{errorMsg}</span>
-          {lastProcessedFile && (
-            <button
-              className="btn-retry"
-              onClick={() => processImageFile(lastProcessedFile)}
-            >
-              Retry
-            </button>
+      <div className="pane-content">
+        <div
+          onClick={() => fileInputRef.current?.click()}
+          onDragOver={(e) => { e.preventDefault(); setIsDragging(true) }}
+          onDragLeave={() => setIsDragging(false)}
+          onDrop={(e) => { e.preventDefault(); setIsDragging(false); const file = e.dataTransfer.files?.[0]; if (file && file.type.startsWith('image/')) processImageFile(file) }}
+          className={`pane-upload-zone ${isDragging ? 'is-dragging' : ''} ${imagePreview ? 'has-preview' : ''}`}
+        >
+          {imagePreview ? (
+            <div className="preview-container"><img src={imagePreview} alt="Uploaded Preview" className="preview-thumbnail" /><p className="preview-caption">Click or drop here to change image</p></div>
+          ) : (
+            <div className="upload-placeholder">
+              <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="upload-icon"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+              <p className="upload-text"><strong>Drag & drop</strong> image here, <br /><strong>paste (Ctrl+V)</strong>, or <br /><strong>click</strong> to browse</p>
+            </div>
           )}
         </div>
-      )}
-
-      {successCount !== null && !isLoading && (
-        <div className="pane-status success">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <polyline points="20 6 9 17 4 12" />
-          </svg>
-          <span>Inserted to canvas</span>
-        </div>
-      )}
-    </div>
+        <input type="file" ref={fileInputRef} onChange={(e) => { const file = e.target.files?.[0]; if (file) processImageFile(file); e.target.value = '' }} accept="image/png, image/jpeg" style={{ display: 'none' }} />
+        {isLoading && <div className="pane-loading-bar"><span className="spinner" />Analyzing equations...</div>}
+        {successCount !== null && <div className="pane-success-banner"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="success-icon"><polyline points="20 6 9 17 4 12"></polyline></svg><span>Inserted to canvas</span></div>}
+        {errorMsg && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', margin: '8px 0' }}>
+            <div className="pane-error-banner" style={{ margin: 0 }}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="error-icon" style={{ flexShrink: 0 }}><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg><span>{errorMsg}</span></div>
+            {lastProcessedFile && <button onClick={() => processImageFile(lastProcessedFile)} className="pane-retry-btn"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ marginRight: '6px' }}><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l.73-.73" /></svg>Try Again</button>}
+          </div>
+        )}
+        <div className="pane-instructions"><h4>Instructions:</h4><ul><li>Supports standard <strong>PNG</strong> and <strong>JPEG</strong> formats.</li><li>Ensure formula handwriting or screenshot is clear.</li><li>Global keyboard paste (<strong>Ctrl+V</strong>) automatically triggers extraction when this panel is open.</li></ul></div>
+      </div>
+    </aside>
   )
-}
+})

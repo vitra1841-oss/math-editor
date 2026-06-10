@@ -25,7 +25,7 @@ const migrateContent = (ws) => {
   return { type: 'doc', content: [{ type: 'paragraph' }] }
 }
 
-export function useWorkspace({ getCanvasData, onWorkspaceLoaded, editorRef }) {
+export function useWorkspace({ getCanvasData, onWorkspaceLoaded, editorRef, clearCanvasHistoryRef }) {
   // Single document state
   const [content, _setContent] = useState({ type: 'doc', content: [{ type: 'paragraph' }] })
   const contentRef = useRef(content)
@@ -41,6 +41,7 @@ export function useWorkspace({ getCanvasData, onWorkspaceLoaded, editorRef }) {
   const [saveStatus, setSaveStatus] = useState('All changes saved')
   const saveTimeoutRef = useRef(null)
   const isRestoringRef = useRef(true)
+  const triggerAutoSaveRef = useRef(null)
 
   // Workspace Management States
   const [currentWorkspaceId, _setCurrentWorkspaceId] = useState(() => localStorage.getItem(META_KEY) || `ws-${Date.now()}`)
@@ -97,6 +98,7 @@ export function useWorkspace({ getCanvasData, onWorkspaceLoaded, editorRef }) {
       }
     }, 1500);
   }
+  triggerAutoSaveRef.current = triggerAutoSave
 
   const handleNewWorkspace = async () => {
     const newId = `ws-${Date.now()}`;
@@ -128,6 +130,7 @@ export function useWorkspace({ getCanvasData, onWorkspaceLoaded, editorRef }) {
   const switchWorkspace = async (id) => {
     if (id === workspaceIdRef.current) return;
 
+    clearCanvasHistoryRef?.current?.();
     setIsTransitioning(true);
     await new Promise(r => setTimeout(r, 180)); // Wait for fade-out animation
 
@@ -251,7 +254,7 @@ export function useWorkspace({ getCanvasData, onWorkspaceLoaded, editorRef }) {
   useEffect(() => {
     const interval = setInterval(() => {
       if (!isRestoringRef.current) {
-        triggerAutoSave();
+        triggerAutoSaveRef.current?.();
       }
     }, 30000)
     return () => clearInterval(interval)

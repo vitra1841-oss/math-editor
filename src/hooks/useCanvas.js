@@ -46,6 +46,8 @@ export function useCanvas({
 
   const [unifiedTimeline, setUnifiedTimeline] = useState([])
   const [unifiedRedoTimeline, setUnifiedRedoTimeline] = useState([])
+  const unifiedTimelineRef = useRef([])
+  const unifiedRedoTimelineRef = useRef([])
   const isPerformingUndoRedoRef = useRef(false)
 
   const drawStateRef = useRef(null)
@@ -108,13 +110,26 @@ export function useCanvas({
   }
 
   const saveUnifiedTimeline = (val) => {
+    unifiedTimelineRef.current = val;
     setUnifiedTimeline(val);
     localStorage.setItem(`${currentWorkspaceId}_unified_timeline`, JSON.stringify(val));
   }
 
   const saveUnifiedRedoTimeline = (val) => {
+    unifiedRedoTimelineRef.current = val;
     setUnifiedRedoTimeline(val);
     localStorage.setItem(`${currentWorkspaceId}_unified_redo_timeline`, JSON.stringify(val));
+  }
+
+  const clearCanvasHistory = () => {
+    canvasHistoryRef.current = [];
+    canvasRedoHistoryRef.current = [];
+    unifiedTimelineRef.current = [];
+    unifiedRedoTimelineRef.current = [];
+    saveCanvasUndoHistory([]);
+    saveCanvasRedoHistory([]);
+    saveUnifiedTimeline([]);
+    saveUnifiedRedoTimeline([]);
   }
 
   // Load from localStorage on workspace load
@@ -128,14 +143,14 @@ export function useCanvas({
 
       canvasHistoryRef.current = undoHist ? JSON.parse(undoHist) : [];
       canvasRedoHistoryRef.current = redoHist ? JSON.parse(redoHist) : [];
-      setUnifiedTimeline(timeline ? JSON.parse(timeline) : []);
-      setUnifiedRedoTimeline(redoTimeline ? JSON.parse(redoTimeline) : []);
+      saveUnifiedTimeline(timeline ? JSON.parse(timeline) : []);
+      saveUnifiedRedoTimeline(redoTimeline ? JSON.parse(redoTimeline) : []);
     } catch (e) {
       console.error('Failed to load canvas history:', e);
       canvasHistoryRef.current = [];
       canvasRedoHistoryRef.current = [];
-      setUnifiedTimeline([]);
-      setUnifiedRedoTimeline([]);
+      saveUnifiedTimeline([]);
+      saveUnifiedRedoTimeline([]);
     }
   }, [currentWorkspaceId]);
 
@@ -147,7 +162,7 @@ export function useCanvas({
     saveCanvasUndoHistory(newUndoStack);
     saveCanvasRedoHistory([]);
 
-    const newTimeline = [...unifiedTimeline, 'canvas'].slice(-100);
+    const newTimeline = [...unifiedTimelineRef.current, 'canvas'].slice(-100);
     saveUnifiedTimeline(newTimeline);
     saveUnifiedRedoTimeline([]);
   }
@@ -155,8 +170,8 @@ export function useCanvas({
   const onTextChangeTrack = useCallback(() => {
     if (isPerformingUndoRedoRef.current) return;
 
-    if (unifiedTimeline[unifiedTimeline.length - 1] !== 'text') {
-      const newTimeline = [...unifiedTimeline, 'text'].slice(-100);
+    if (unifiedTimelineRef.current[unifiedTimelineRef.current.length - 1] !== 'text') {
+      const newTimeline = [...unifiedTimelineRef.current, 'text'].slice(-100);
       saveUnifiedTimeline(newTimeline);
       saveUnifiedRedoTimeline([]);
     }
@@ -165,8 +180,8 @@ export function useCanvas({
   const performUndo = () => {
     isPerformingUndoRedoRef.current = true;
     try {
-      if (unifiedTimeline.length > 0) {
-        const nextTimeline = [...unifiedTimeline];
+      if (unifiedTimelineRef.current.length > 0) {
+        const nextTimeline = [...unifiedTimelineRef.current];
         const actionType = nextTimeline.pop();
 
         if (actionType === 'canvas') {
@@ -186,7 +201,7 @@ export function useCanvas({
             setActiveTextBoxId(null);
 
             saveUnifiedTimeline(nextTimeline);
-            saveUnifiedRedoTimeline([...unifiedRedoTimeline, 'canvas'].slice(-100));
+            saveUnifiedRedoTimeline([...unifiedRedoTimelineRef.current, 'canvas'].slice(-100));
           } else {
             saveUnifiedTimeline(nextTimeline);
             setTimeout(performUndo, 0);
@@ -195,7 +210,7 @@ export function useCanvas({
           if (editor && editor.can().undo()) {
             editor.chain().focus().undo().run();
             saveUnifiedTimeline(nextTimeline);
-            saveUnifiedRedoTimeline([...unifiedRedoTimeline, 'text'].slice(-100));
+            saveUnifiedRedoTimeline([...unifiedRedoTimelineRef.current, 'text'].slice(-100));
           } else {
             saveUnifiedTimeline(nextTimeline);
             setTimeout(performUndo, 0);
@@ -214,8 +229,8 @@ export function useCanvas({
   const performRedo = () => {
     isPerformingUndoRedoRef.current = true;
     try {
-      if (unifiedRedoTimeline.length > 0) {
-        const nextRedoTimeline = [...unifiedRedoTimeline];
+      if (unifiedRedoTimelineRef.current.length > 0) {
+        const nextRedoTimeline = [...unifiedRedoTimelineRef.current];
         const actionType = nextRedoTimeline.pop();
 
         if (actionType === 'canvas') {
@@ -235,7 +250,7 @@ export function useCanvas({
             setActiveTextBoxId(null);
 
             saveUnifiedRedoTimeline(nextRedoTimeline);
-            saveUnifiedTimeline([...unifiedTimeline, 'canvas'].slice(-100));
+            saveUnifiedTimeline([...unifiedTimelineRef.current, 'canvas'].slice(-100));
           } else {
             saveUnifiedRedoTimeline(nextRedoTimeline);
             setTimeout(performRedo, 0);
@@ -244,7 +259,7 @@ export function useCanvas({
           if (editor && editor.can().redo()) {
             editor.chain().focus().redo().run();
             saveUnifiedRedoTimeline(nextRedoTimeline);
-            saveUnifiedTimeline([...unifiedTimeline, 'text'].slice(-100));
+            saveUnifiedTimeline([...unifiedTimelineRef.current, 'text'].slice(-100));
           } else {
             saveUnifiedRedoTimeline(nextRedoTimeline);
             setTimeout(performRedo, 0);
@@ -1067,6 +1082,7 @@ export function useCanvas({
     handleResizeHandleMouseDown,
     handleShapeResizeHandleMouseDown,
     handleCropHandleMouseDown,
-    imageInsertInputRef
+    imageInsertInputRef,
+    clearCanvasHistory
   }
 }

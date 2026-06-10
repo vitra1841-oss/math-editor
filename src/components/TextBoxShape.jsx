@@ -13,6 +13,8 @@ export function TextBoxShape({
   const contentRef = useRef(null)
   const containerRef = useRef(null)
   const colorTimeoutRef = useRef(null)
+  const toolbarInteractionTimeoutRef = useRef(null)
+  const isInteractingWithToolbarRef = useRef(false)
   const [isEditing, setIsEditing] = useState(false)
   const [showToolbar, setShowToolbar] = useState(false)
   const [isFontSizeDropdownOpen, setIsFontSizeDropdownOpen] = useState(false)
@@ -40,16 +42,7 @@ export function TextBoxShape({
 
   useEffect(() => {
     if (!isEditing && contentRef.current) {
-      // If content is placeholder, unwrap it from div style if wrapped
-      let displayContent = content || ''
-      if (displayContent.includes('Type here...')) {
-        // Extract plain text if wrapped in div
-        const tempDiv = document.createElement('div')
-        tempDiv.innerHTML = displayContent
-        if (tempDiv.textContent === 'Type here...') {
-          displayContent = 'Type here...'
-        }
-      }
+      const displayContent = (content && content.trim()) ? content : 'Type here...'
       contentRef.current.innerHTML = displayContent
       // Apply styles from props to element
       if (fontFamily) contentRef.current.style.fontFamily = fontFamily
@@ -104,42 +97,47 @@ export function TextBoxShape({
     }
   }
 
-  const handleBlur = (e) => {
-    if (!isEditing) return
-    // Check if focus is moving to an element inside the container
-    if (e && containerRef.current && containerRef.current.contains(e.relatedTarget)) {
-      return
+  const markToolbarInteraction = () => {
+    isInteractingWithToolbarRef.current = true
+    if (toolbarInteractionTimeoutRef.current) {
+      clearTimeout(toolbarInteractionTimeoutRef.current)
+      toolbarInteractionTimeoutRef.current = null
     }
+    toolbarInteractionTimeoutRef.current = window.setTimeout(() => {
+      isInteractingWithToolbarRef.current = false
+      toolbarInteractionTimeoutRef.current = null
+    }, 0)
+  }
+
+  const handleBlur = () => {
+    if (!isEditing) return
+    if (isInteractingWithToolbarRef.current) return
     setIsEditing(false)
     setShowToolbar(false)
     if (contentRef.current) {
-      // Save content with inline styles
-      let content = contentRef.current.innerHTML
+      const content = contentRef.current.innerHTML
       const fontFamily = contentRef.current.style.fontFamily || 'Times New Roman'
       const fontSize = contentRef.current.style.fontSize || '16px'
       const color = contentRef.current.style.color || '#000000'
 
-      // Convert rgb to hex if needed
       const hexColor = color.startsWith('#') ? color : rgbToHex(color)
+      const nextContent = (!content || content.trim() === '' || content === '<br>')
+        ? 'Type here...'
+        : content
 
-      // If content is empty, restore placeholder
-      if (!content || content.trim() === '' || content === '<br>') {
-        content = 'Type here...'
-      }
-
-      // Wrap content with styles if needed (but not for placeholder)
-      let finalContent = content
-      if (content !== 'Type here...' && (fontFamily !== 'Times New Roman' || fontSize !== '16px' || hexColor !== '#000000')) {
-        finalContent = `<div style="font-family: ${fontFamily}; font-size: ${fontSize}; color: ${hexColor}">${content}</div>`
-      }
-
-      onUpdateContent(textBox.id, finalContent)
-      // Also update style properties
+      onUpdateContent(textBox.id, nextContent)
       onUpdateStyle(textBox.id, 'fontFamily', fontFamily)
       onUpdateStyle(textBox.id, 'fontSize', parseInt(fontSize))
       onUpdateStyle(textBox.id, 'color', hexColor)
     }
   }
+
+  useEffect(() => {
+    return () => {
+      if (toolbarInteractionTimeoutRef.current) clearTimeout(toolbarInteractionTimeoutRef.current)
+      if (colorTimeoutRef.current) clearTimeout(colorTimeoutRef.current)
+    }
+  }, [])
 
   // Helper function to convert rgb to hex
   const rgbToHex = (rgb) => {
@@ -161,7 +159,7 @@ export function TextBoxShape({
       setShowToolbar(false)
       // Restore content on escape
       if (contentRef.current) {
-        contentRef.current.innerHTML = content || ''
+        contentRef.current.innerHTML = (content && content.trim()) ? content : 'Type here...'
       }
     }
   }
@@ -518,7 +516,8 @@ export function TextBoxShape({
             gap: '4px',
             zIndex: 1000,
           }}
-          onMouseDown={(e) => { e.stopPropagation(); e.preventDefault() }}
+          onMouseDownCapture={markToolbarInteraction}
+          onPointerDownCapture={markToolbarInteraction}
         >
           {/* Font family */}
           <select
@@ -527,7 +526,7 @@ export function TextBoxShape({
               const value = e.target.value
               handleStyleChange('fontFamily', value)
             }}
-            onMouseDown={(e) => e.stopPropagation()}
+            onMouseDown={markToolbarInteraction}
             style={{
               backgroundColor: '#ffffff',
               color: '#374151',
@@ -569,7 +568,7 @@ export function TextBoxShape({
               onBlur={() => {
                 setTimeout(() => setIsFontSizeDropdownOpen(false), 150)
               }}
-              onMouseDown={(e) => e.stopPropagation()}
+              onMouseDown={markToolbarInteraction}
               style={{
                 width: '52px',
                 height: '28px',
@@ -631,11 +630,11 @@ export function TextBoxShape({
           <div style={{ width: '1px', backgroundColor: '#4b5563' }} />
 
           {/* Bold */}
-          <button
-            type="button"
-            onClick={() => handleStyleChange('bold', !bold)}
-            onMouseDown={(e) => e.preventDefault()}
-            style={{
+            <button
+              type="button"
+              onClick={() => handleStyleChange('bold', !bold)}
+            onMouseDown={markToolbarInteraction}
+              style={{
               backgroundColor: bold ? '#e5e7eb' : '#ffffff',
               color: '#374151',
               border: '1px solid #d1d5db',
@@ -650,11 +649,11 @@ export function TextBoxShape({
           </button>
 
           {/* Italic */}
-          <button
-            type="button"
-            onClick={() => handleStyleChange('italic', !italic)}
-            onMouseDown={(e) => e.preventDefault()}
-            style={{
+            <button
+              type="button"
+              onClick={() => handleStyleChange('italic', !italic)}
+            onMouseDown={markToolbarInteraction}
+              style={{
               backgroundColor: italic ? '#e5e7eb' : '#ffffff',
               color: '#374151',
               border: '1px solid #d1d5db',
@@ -669,11 +668,11 @@ export function TextBoxShape({
           </button>
 
           {/* Underline */}
-          <button
-            type="button"
-            onClick={() => handleStyleChange('underline', !underline)}
-            onMouseDown={(e) => e.preventDefault()}
-            style={{
+            <button
+              type="button"
+              onClick={() => handleStyleChange('underline', !underline)}
+            onMouseDown={markToolbarInteraction}
+              style={{
               backgroundColor: underline ? '#e5e7eb' : '#ffffff',
               color: '#374151',
               border: '1px solid #d1d5db',
@@ -692,7 +691,7 @@ export function TextBoxShape({
           <button
             type="button"
             onClick={() => handleStyleChange('align', 'left')}
-            onMouseDown={(e) => e.preventDefault()}
+            onMouseDown={markToolbarInteraction}
             style={{
               backgroundColor: '#ffffff',
               color: '#374151',
@@ -717,7 +716,7 @@ export function TextBoxShape({
           <button
             type="button"
             onClick={() => handleStyleChange('align', 'center')}
-            onMouseDown={(e) => e.preventDefault()}
+            onMouseDown={markToolbarInteraction}
             style={{
               backgroundColor: '#ffffff',
               color: '#374151',
@@ -742,7 +741,7 @@ export function TextBoxShape({
           <button
             type="button"
             onClick={() => handleStyleChange('align', 'right')}
-            onMouseDown={(e) => e.preventDefault()}
+            onMouseDown={markToolbarInteraction}
             style={{
               backgroundColor: '#ffffff',
               color: '#374151',
@@ -782,7 +781,7 @@ export function TextBoxShape({
                 handleStyleChange('color', value)
               }, 30) // 20–50ms là mượt nhất
             }}
-            onMouseDown={(e) => e.preventDefault()}
+            onMouseDown={markToolbarInteraction}
             style={{
               width: '24px',
               height: '24px',

@@ -17,6 +17,10 @@ import { RibbonToolbar } from './components/RibbonToolbar.jsx'
 import { ContextMenu } from './components/ContextMenu.jsx'
 import { ResizeDialog } from './components/ResizeDialog.jsx'
 import { TextBoxShape } from './components/TextBoxShape.jsx'
+import { TabDialog } from './components/TabDialog.jsx'
+import { TaskPane } from './components/TaskPane.jsx'
+import { SaveStatusIndicator } from './components/SaveStatusIndicator.jsx'
+import { ZoomBar } from './components/ZoomBar.jsx'
 import './App.css'
 
 /* -------------------------------------------------------------------------
@@ -45,6 +49,7 @@ export default function App() {
   const editorRef = useRef(null)
   const canvasDataRef = useRef({ shapesRef: { current: [] }, insertedImagesRef: { current: [] }, textBoxesRef: { current: [] } })
   const onWorkspaceLoadedRef = useRef(null)
+  const clearCanvasHistoryRef = useRef(null)
 
   // ── Ruler / Tab state ─────────────────────────────────────────────────
   const horizontalRulerRef = useRef(null)
@@ -57,6 +62,7 @@ export default function App() {
     getCanvasData: () => ({ shapes: canvasDataRef.current.shapesRef.current, insertedImages: canvasDataRef.current.insertedImagesRef.current, textBoxes: canvasDataRef.current.textBoxesRef.current }),
     onWorkspaceLoaded: (data) => onWorkspaceLoadedRef.current?.(data),
     editorRef,
+    clearCanvasHistoryRef,
   })
 
   // Use the real workspace ID in canvas (pass it via ref pattern)
@@ -85,6 +91,7 @@ export default function App() {
       canvasWithWorkspace.setInsertedImages(insertedImages)
       canvasWithWorkspace.setTextBoxes(textBoxes || [])
     }
+    clearCanvasHistoryRef.current = canvasWithWorkspace.clearCanvasHistory
   }, [canvasWithWorkspace])
 
   // We use canvasWithWorkspace as the authoritative canvas state
@@ -174,10 +181,19 @@ export default function App() {
 
   // ── Add page / insert template ─────────────────────────────────────────
   const handleAddPage = () => {
-    // Với single-editor: focus cuối tài liệu để "thêm trang" mới
-    if (editorRef.current) {
-      editorRef.current.chain().focus('end').run()
+    const editorInstance = editorRef.current
+    if (!editorInstance) return
+
+    editorInstance.chain().focus('end').run()
+    if (typeof editorInstance.commands.insertPageBreak === 'function') {
+      editorInstance.chain().focus('end').insertPageBreak().run()
+      return
     }
+
+    editorInstance.chain().focus('end').insertContent([
+      { type: 'pageBreak' },
+      { type: 'paragraph' },
+    ]).run()
   }
 
   const insertTemplate = (latex) => {
@@ -187,7 +203,9 @@ export default function App() {
 
   // ── Stable callbacks for MemoPageEditor (single-instance) ─────────────
   const onTextChangeTrackRef = useRef(null)
+  const onContentChangeRef = useRef(onContentChange)
   onTextChangeTrackRef.current = onTextChangeTrack
+  onContentChangeRef.current = onContentChange
 
   const stableOnEditorReady = useCallback((editorInstance) => {
     editorRef.current = editorInstance
@@ -199,7 +217,7 @@ export default function App() {
   }, [])
 
   const stableOnUpdate = useCallback((json, editorInstance) => {
-    onContentChange(json)
+    onContentChangeRef.current(json)
     if (editorInstance && editorInstance.can().undo()) {
       if (onTextChangeTrackRef.current) onTextChangeTrackRef.current()
     }
@@ -573,47 +591,12 @@ export default function App() {
           setCurrentFontSize={setCurrentFontSize}
         />
 
-        {/* Tab Dialog (inline, preserving original detailed design) */}
-        {tabDialog.open && (
-          <div
-            style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(17,24,39,0.35)', zIndex: 3000, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-            onClick={() => setTabDialog({ open: false, index: -1, positionCm: 0, leader: 'none' })}
-          >
-            <div onClick={(e) => e.stopPropagation()} style={{ width: '360px', minWidth: '320px', backgroundColor: '#ffffff', borderRadius: '8px', boxShadow: '0 12px 30px rgba(0,0,0,0.2)', padding: '20px', fontFamily: 'var(--font-sans), sans-serif', fontSize: '14px' }}>
-              <div style={{ fontSize: '16px', fontWeight: 700, marginBottom: '14px', color: '#111827' }}>Tab Stops</div>
-              <label style={{ display: 'block', fontSize: '14px', marginBottom: '6px', color: '#374151' }}>Tab stop position (cm)</label>
-              <input type="number" step="0.01"
-                value={Number.isFinite(tabDialog.positionCm) ? tabDialog.positionCm.toFixed(2) : '0.00'}
-                onChange={(e) => setTabDialog(prev => ({ ...prev, positionCm: roundCm(parseFloat(e.target.value || '0')) }))}
-                style={{ width: '100%', height: '36px', marginBottom: '12px', border: '1px solid #d1d5db', borderRadius: '6px', padding: '0 10px', fontSize: '14px' }}
-              />
-              <div style={{ fontSize: '14px', marginBottom: '8px', color: '#374151' }}>Leader</div>
-              <div style={{ display: 'grid', gap: '8px', marginBottom: '14px' }}>
-                {[['none', '1 None'], ['dot', '2 ......'], ['dash', '3 -------'], ['underline', '4 ___']].map(([val, label]) => (
-                  <label key={val} style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '14px', color: '#374151' }}>
-                    <input type="radio" name="leader" checked={tabDialog.leader === val} onChange={() => setTabDialog(prev => ({ ...prev, leader: val }))} style={{ width: '16px', height: '16px' }} />
-                    <span>{label}</span>
-                  </label>
-                ))}
-              </div>
-              <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
-                <button className="btn-dialog-action primary" onClick={() => {
-                  const next = [...currentTabStops]
-                  if (!next[tabDialog.index]) return
-                  next[tabDialog.index] = { positionCm: roundCm(Math.max(0, tabDialog.positionCm)), leader: tabDialog.leader || 'none' }
-                  setParagraphTabStops(next)
-                  setTabDialog({ open: false, index: -1, positionCm: 0, leader: 'none' })
-                }}>Set</button>
-                <button className="btn-dialog-action danger" onClick={() => {
-                  const next = [...currentTabStops]
-                  next.splice(tabDialog.index, 1)
-                  setParagraphTabStops(next)
-                  setTabDialog({ open: false, index: -1, positionCm: 0, leader: 'none' })
-                }}>Delete</button>
-              </div>
-            </div>
-          </div>
-        )}
+        <TabDialog
+          tabDialog={tabDialog}
+          setTabDialog={setTabDialog}
+          currentTabStops={currentTabStops}
+          setParagraphTabStops={setParagraphTabStops}
+        />
 
         {/* Editor & Task Pane Workspace */}
         <div className="editor-workspace-wrapper">
@@ -703,6 +686,7 @@ export default function App() {
                   onContextMenu={stableOnContextMenu}
                   onPageCountChange={stableOnPageCountChange}
                   hasActiveCanvas={hasActiveCanvas}
+                  pageCount={pageCount}
                 />
 
                 {/* Inserted Images */}
@@ -812,42 +796,19 @@ export default function App() {
               </div>
             </div>
           </main>
-
-          {/* AI Task Pane */}
-          <aside ref={paneRef} className={`math-task-pane ${isPaneOpen ? 'is-open' : ''}`} style={{ top: '154px' }}>
-            <div className="pane-header">
-              <h3 className="pane-title">Import from Image</h3>
-              <button onClick={() => setIsPaneOpen(false)} className="btn-close-pane" title="Close Panel">{'×'}</button>
-            </div>
-            <div className="pane-content">
-              <div
-                onClick={() => fileInputRef.current?.click()}
-                onDragOver={(e) => { e.preventDefault(); setIsDragging(true) }}
-                onDragLeave={() => setIsDragging(false)}
-                onDrop={(e) => { e.preventDefault(); setIsDragging(false); const file = e.dataTransfer.files?.[0]; if (file && file.type.startsWith('image/')) processImageFile(file) }}
-                className={`pane-upload-zone ${isDragging ? 'is-dragging' : ''} ${imagePreview ? 'has-preview' : ''}`}
-              >
-                {imagePreview ? (
-                  <div className="preview-container"><img src={imagePreview} alt="Uploaded Preview" className="preview-thumbnail" /><p className="preview-caption">Click or drop here to change image</p></div>
-                ) : (
-                  <div className="upload-placeholder">
-                    <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="upload-icon"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
-                    <p className="upload-text"><strong>Drag & drop</strong> image here, <br /><strong>paste (Ctrl+V)</strong>, or <br /><strong>click</strong> to browse</p>
-                  </div>
-                )}
-              </div>
-              <input type="file" ref={fileInputRef} onChange={(e) => { const file = e.target.files?.[0]; if (file) processImageFile(file); e.target.value = '' }} accept="image/png, image/jpeg" style={{ display: 'none' }} />
-              {isLoading && <div className="pane-loading-bar"><span className="spinner" />Analyzing equations...</div>}
-              {successCount !== null && <div className="pane-success-banner"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="success-icon"><polyline points="20 6 9 17 4 12"></polyline></svg><span>Inserted to canvas</span></div>}
-              {errorMsg && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', margin: '8px 0' }}>
-                  <div className="pane-error-banner" style={{ margin: 0 }}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="error-icon" style={{ flexShrink: 0 }}><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg><span>{errorMsg}</span></div>
-                  {lastProcessedFile && <button onClick={() => processImageFile(lastProcessedFile)} className="pane-retry-btn"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ marginRight: '6px' }}><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l.73-.73" /></svg>Try Again</button>}
-                </div>
-              )}
-              <div className="pane-instructions"><h4>Instructions:</h4><ul><li>Supports standard <strong>PNG</strong> and <strong>JPEG</strong> formats.</li><li>Ensure formula handwriting or screenshot is clear.</li><li>Global keyboard paste (<strong>Ctrl+V</strong>) automatically triggers extraction when this panel is open.</li></ul></div>
-            </div>
-          </aside>
+        <TaskPane
+          ref={paneRef}
+          isPaneOpen={isPaneOpen}
+          isLoading={isLoading}
+          errorMsg={errorMsg}
+          imagePreview={imagePreview}
+          successCount={successCount}
+          isDragging={isDragging}
+          lastProcessedFile={lastProcessedFile}
+          processImageFile={processImageFile}
+          setIsDragging={setIsDragging}
+          onClose={() => setIsPaneOpen(false)}
+        />
         </div>
 
         {/* Context Menu */}
@@ -890,18 +851,10 @@ export default function App() {
         />
 
         {/* Save Status Indicator */}
-        <div className="save-status-indicator" style={{ position: 'fixed', right: '24px', bottom: '110px', padding: '8px 14px', backgroundColor: 'rgba(255, 255, 255, 0.95)', border: '1px solid #e5e7eb', borderRadius: '20px', boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)', backdropFilter: 'blur(8px)', fontSize: '12px', fontWeight: '600', color: saveStatus === 'Saving...' ? '#2563eb' : saveStatus.startsWith('Saved') ? '#059669' : '#4b5563', zIndex: 1050, display: 'flex', alignItems: 'center', gap: '8px', transition: 'all 0.3s ease', pointerEvents: 'none', fontFamily: 'var(--font-sans), sans-serif' }}>
-          <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: saveStatus === 'Saving...' ? '#2563eb' : saveStatus.startsWith('Saved') ? '#059669' : '#9ca3af', display: 'inline-block', animation: saveStatus === 'Saving...' ? 'pulse 1.2s infinite ease-in-out' : 'none' }} />
-          <span>{saveStatus}</span>
-        </div>
+        <SaveStatusIndicator saveStatus={saveStatus} />
 
         {/* Zoom Bar */}
-        <div className="zoom-bar-container" style={{ position: 'fixed', right: '32px', bottom: '32px', backgroundColor: '#ffffff', border: '1px solid #e5e7eb', borderRadius: '30px', padding: '8px 24px', display: 'flex', alignItems: 'center', gap: '18px', boxShadow: '0 6px 12px -2px rgba(0, 0, 0, 0.15)', zIndex: 1050, fontFamily: 'var(--font-sans), sans-serif', userSelect: 'none' }}>
-          <button onClick={() => setZoomLevel(prev => Math.max(50, prev - 10))} style={{ background: 'transparent', border: 'none', cursor: 'pointer', fontSize: '26px', fontWeight: 'bold', color: '#4b5563', display: 'flex', alignItems: 'center', justifyContent: 'center', width: '36px', height: '36px' }}>{'−'}</button>
-          <input type="range" min="50" max="200" step="10" value={zoomLevel} onChange={(e) => setZoomLevel(Number(e.target.value))} style={{ width: '150px', cursor: 'pointer' }} />
-          <button onClick={() => setZoomLevel(prev => Math.min(200, prev + 10))} style={{ background: 'transparent', border: 'none', cursor: 'pointer', fontSize: '26px', fontWeight: 'bold', color: '#4b5563', display: 'flex', alignItems: 'center', justifyContent: 'center', width: '36px', height: '36px' }}>+</button>
-          <span style={{ fontSize: '18px', fontWeight: '600', color: '#374151', minWidth: '55px', textAlign: 'right', cursor: 'pointer' }} onClick={() => setZoomLevel(100)} title="Reset to 100%">{zoomLevel}%</span>
-        </div>
+        <ZoomBar zoomLevel={zoomLevel} setZoomLevel={setZoomLevel} />
       </div>
     </EditorBridgeProvider>
   )

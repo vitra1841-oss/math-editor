@@ -20,7 +20,7 @@ export const cleanDocumentNode = (node) => {
   const newNode = { ...node }
   if (Array.isArray(newNode.content)) {
     newNode.content = newNode.content
-      .filter((child) => child && child.type !== 'pageBreak')
+      .filter(Boolean)
       .map(cleanDocumentNode)
   }
 
