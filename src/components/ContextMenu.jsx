@@ -1,5 +1,132 @@
 import React from 'react'
 
+const Icons = {
+  Cut: (
+    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M3 7a3 3 0 1 0 6 0a3 3 0 1 0 -6 0" />
+      <path d="M3 17a3 3 0 1 0 6 0a3 3 0 1 0 -6 0" />
+      <path d="M8.6 8.6l10.4 10.4" />
+      <path d="M8.6 15.4l10.4 -10.4" />
+    </svg>
+  ),
+  Copy: (
+    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M7 9.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667l0 -8.666" />
+      <path d="M4.012 16.737a2.005 2.005 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1" />
+    </svg>
+  ),
+  Paste: (
+    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M9 5h-2a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-12a2 2 0 0 0 -2 -2h-2" />
+      <path d="M9 5a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2" />
+    </svg>
+  ),
+  CopyAsImage: (
+    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M7 9.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667l0 -8.666" />
+      <path d="M4.012 16.737a2 2 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1" />
+      <path d="M11 14h6" />
+      <path d="M14 11v6" />
+    </svg>
+  ),
+  SelectAll: (
+    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M3 5a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14" />
+      <path d="M9 11l3 3l3 -3" />
+    </svg>
+  ),
+  BringToFront: (
+    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M4 14.5l4 -4" />
+      <path d="M9.496 20l4.004 -4l-4.004 4" />
+      <path d="M4.586 19.414l3.914 -3.914" />
+      <path d="M8 6a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2l0 -8" />
+      <path d="M16 16v2a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2v-8a2 2 0 0 1 2 -2h2" />
+    </svg>
+  ),
+  SendToBack: (
+    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M8 10.5l6.492 -6.492" />
+      <path d="M13.496 16l6.504 -6.504l-6.504 6.504" />
+      <path d="M8.586 15.414l10.827 -10.827" />
+      <path d="M8 6a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2l0 -8" />
+      <path d="M16 16v2a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2v-8a2 2 0 0 1 2 -2h2" />
+    </svg>
+  ),
+  Delete: (
+    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M4 7l16 0" />
+      <path d="M10 11l0 6" />
+      <path d="M14 11l0 6" />
+      <path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12" />
+      <path d="M9 7v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3" />
+    </svg>
+  ),
+  Bold: (
+    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M7 5h6a3.5 3.5 0 0 1 0 7h-6l0 -7" />
+      <path d="M13 12h1a3.5 3.5 0 0 1 0 7h-7v-7" />
+    </svg>
+  ),
+  Italic: (
+    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M11 5l6 0" />
+      <path d="M7 19l6 0" />
+      <path d="M14 5l-4 14" />
+    </svg>
+  ),
+  Underline: (
+    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M7 5v5a5 5 0 0 0 10 0v-5" />
+      <path d="M5 19h14" />
+    </svg>
+  ),
+  Resize: (
+    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M4 11l0 -3a4 4 0 0 1 4 -4h3" />
+      <path d="M13 20h3a4 4 0 0 0 4 -4v-3" />
+      <path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" />
+    </svg>
+  ),
+  Crop: (
+    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M8 5v10a1 1 0 0 0 1 1h10" />
+      <path d="M5 8h10a1 1 0 0 1 1 1v10" />
+    </svg>
+  ),
+  NoFill: (
+    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M3 3l18 18" />
+      <path d="M19 19a9 9 0 0 1 -13 0l13 -13a9 9 0 0 1 0 13z" />
+      <path d="M5 5a9 9 0 0 0 13 0l-13 13a9 9 0 0 0 0 -13z" />
+    </svg>
+  ),
+}
+
+function ContextMenuItem({ icon, label, shortcut, onClick, className = '', active = false }) {
+  return (
+    <button className={`ctx-item ${className} ${active ? 'is-active' : ''}`} onClick={onClick}>
+      <span className="ctx-icon">{icon}</span>
+      <span className="ctx-label">{label}</span>
+      {shortcut && <span className="ctx-shortcut">{shortcut}</span>}
+    </button>
+  )
+}
+
 export function ContextMenu({
   contextMenu,
   shapes,
@@ -36,46 +163,21 @@ export function ContextMenu({
     const isMathFocused = !!contextMenu.isMath
     return (
       <>
-        <button className="ctx-item" onClick={() => { handleEditorCut(); closeCtx() }}>
-          <span className="ctx-label">Cut</span>
-          <span className="ctx-shortcut">Ctrl+X</span>
-        </button>
-        <button className="ctx-item" onClick={() => { handleEditorCopy(); closeCtx() }}>
-          <span className="ctx-label">Copy</span>
-          <span className="ctx-shortcut">Ctrl+C</span>
-        </button>
-        <button className="ctx-item" onClick={() => { handleEditorPaste(); closeCtx() }}>
-          <span className="ctx-label">Paste</span>
-          <span className="ctx-shortcut">Ctrl+V</span>
-        </button>
-        <button className="ctx-item" onClick={() => { handleEditorPaste(); closeCtx() }}>
-          <span className="ctx-label">Paste without formatting</span>
-          <span className="ctx-shortcut">Ctrl+Shift+V</span>
-        </button>
+        <ContextMenuItem icon={Icons.Cut} label="Cut" shortcut="Ctrl+X" onClick={() => { handleEditorCut(); closeCtx() }} />
+        <ContextMenuItem icon={Icons.Copy} label="Copy" shortcut="Ctrl+C" onClick={() => { handleEditorCopy(); closeCtx() }} />
+        <ContextMenuItem icon={Icons.Paste} label="Paste" shortcut="Ctrl+V" onClick={() => { handleEditorPaste(); closeCtx() }} />
         <div className="ctx-separator" />
-        <button className="ctx-item" onClick={() => { handleCopyForCanva(); closeCtx() }}>
-          <span className="ctx-label">Copy as image</span>
-          <span className="ctx-shortcut">As Image</span>
-        </button>
+        <ContextMenuItem icon={Icons.CopyAsImage} label="Copy as image" shortcut="As Image" onClick={() => { handleCopyForCanva(); closeCtx() }} />
         {!isMathFocused && (
           <>
             <div className="ctx-separator" />
-            <button className={`ctx-item ${activeEditor.isActive('bold') ? 'is-active' : ''}`} onClick={() => { activeEditor.chain().focus().toggleBold().run(); closeCtx() }}>
-              <span className="ctx-label" style={{ fontWeight: 'bold' }}>Bold</span>
-            </button>
-            <button className={`ctx-item ${activeEditor.isActive('italic') ? 'is-active' : ''}`} onClick={() => { activeEditor.chain().focus().toggleItalic().run(); closeCtx() }}>
-              <span className="ctx-label" style={{ fontStyle: 'italic' }}>Italic</span>
-            </button>
-            <button className={`ctx-item ${activeEditor.isActive('customUnderline') ? 'is-active' : ''}`} onClick={() => { activeEditor.chain().focus().toggleMark('customUnderline').run(); closeCtx() }}>
-              <span className="ctx-label" style={{ textDecoration: 'underline' }}>Underline</span>
-            </button>
+            <ContextMenuItem icon={Icons.Bold} label="Bold" active={activeEditor.isActive('bold')} onClick={() => { activeEditor.chain().focus().toggleBold().run(); closeCtx() }} />
+            <ContextMenuItem icon={Icons.Italic} label="Italic" active={activeEditor.isActive('italic')} onClick={() => { activeEditor.chain().focus().toggleItalic().run(); closeCtx() }} />
+            <ContextMenuItem icon={Icons.Underline} label="Underline" active={activeEditor.isActive('customUnderline')} onClick={() => { activeEditor.chain().focus().toggleMark('customUnderline').run(); closeCtx() }} />
           </>
         )}
         <div className="ctx-separator" />
-        <button className="ctx-item" onClick={() => { handleSelectAll(); closeCtx() }}>
-          <span className="ctx-label">Select All</span>
-          <span className="ctx-shortcut">Ctrl+A</span>
-        </button>
+        <ContextMenuItem icon={Icons.SelectAll} label="Select All" shortcut="Ctrl+A" onClick={() => { handleSelectAll(); closeCtx() }} />
       </>
     )
   }
@@ -86,12 +188,13 @@ export function ContextMenu({
     return (
       <>
         <div className="ctx-color-picker-item" onClick={(e) => e.stopPropagation()}>
+          <span className="ctx-icon">{Icons.NoFill}</span>
           <span className="ctx-label">Fill Color</span>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <button
               className={`ctx-width-btn ${shape.fill === 'transparent' ? 'is-active' : ''}`}
               onClick={() => { pushCanvasHistory(); setShapes(prev => prev.map(s => s.id === shape.id ? { ...s, fill: 'transparent' } : s)) }}
-            >No Fill</button>
+            >None</button>
             <div className="ctx-color-picker-wrapper">
               <input
                 type="color"
@@ -102,12 +205,13 @@ export function ContextMenu({
           </div>
         </div>
         <div className="ctx-color-picker-item" onClick={(e) => e.stopPropagation()}>
-          <span className="ctx-label">Outline Color</span>
+          <span className="ctx-icon">{Icons.NoFill}</span>
+          <span className="ctx-label">Outline</span>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <button
               className={`ctx-width-btn ${shape.stroke === 'transparent' || shape.strokeWidth === 0 ? 'is-active' : ''}`}
               onClick={() => { pushCanvasHistory(); setShapes(prev => prev.map(s => s.id === shape.id ? { ...s, stroke: 'transparent', strokeWidth: 0 } : s)) }}
-            >No Outline</button>
+            >None</button>
             <div className="ctx-color-picker-wrapper">
               <input
                 type="color"
@@ -121,7 +225,8 @@ export function ContextMenu({
           </div>
         </div>
         <div className="ctx-width-selector" onClick={(e) => e.stopPropagation()}>
-          <span className="ctx-label">Outline Width</span>
+          <span className="ctx-icon" style={{ visibility: 'hidden' }}>{Icons.NoFill}</span>
+          <span className="ctx-label">Width</span>
           <div className="ctx-width-buttons">
             {[1, 2, 3, 4].map(w => (
               <button
@@ -133,21 +238,15 @@ export function ContextMenu({
           </div>
         </div>
         <div className="ctx-separator" />
-        <button className="ctx-item" onClick={() => { bringShapeToFront(shape.id); closeCtx() }}>
-          <span className="ctx-label">Bring to Front</span>
-        </button>
-        <button className="ctx-item" onClick={() => { sendShapeToBack(shape.id); closeCtx() }}>
-          <span className="ctx-label">Send to Back</span>
-        </button>
+        <ContextMenuItem icon={Icons.BringToFront} label="Bring to Front" onClick={() => { bringShapeToFront(shape.id); closeCtx() }} />
+        <ContextMenuItem icon={Icons.SendToBack} label="Send to Back" onClick={() => { sendShapeToBack(shape.id); closeCtx() }} />
         <div className="ctx-separator" />
-        <button className="ctx-item ctx-danger" onClick={() => {
+        <ContextMenuItem icon={Icons.Delete} label="Delete" className="ctx-danger" onClick={() => {
           pushCanvasHistory()
           setShapes(prev => prev.filter(s => s.id !== shape.id))
           setActiveShapeId(null)
           closeCtx()
-        }}>
-          <span className="ctx-label">Delete</span>
-        </button>
+        }} />
       </>
     )
   }
@@ -157,28 +256,18 @@ export function ContextMenu({
     if (!img) return null
     return (
       <>
-        <button className="ctx-item" onClick={() => { handleOpenResizeDialog(img.id); closeCtx() }}>
-          <span className="ctx-label">Resize</span>
-        </button>
-        <button className="ctx-item" onClick={() => { setCropState({ imageId: img.id, top: 0, right: 0, bottom: 0, left: 0 }); closeCtx() }}>
-          <span className="ctx-label">Crop</span>
-        </button>
+        <ContextMenuItem icon={Icons.Resize} label="Resize" onClick={() => { handleOpenResizeDialog(img.id); closeCtx() }} />
+        <ContextMenuItem icon={Icons.Crop} label="Crop" onClick={() => { setCropState({ imageId: img.id, top: 0, right: 0, bottom: 0, left: 0 }); closeCtx() }} />
         <div className="ctx-separator" />
-        <button className="ctx-item" onClick={() => { bringImageToFront(img.id); closeCtx() }}>
-          <span className="ctx-label">Bring to Front</span>
-        </button>
-        <button className="ctx-item" onClick={() => { sendImageToBack(img.id); closeCtx() }}>
-          <span className="ctx-label">Send to Back</span>
-        </button>
+        <ContextMenuItem icon={Icons.BringToFront} label="Bring to Front" onClick={() => { bringImageToFront(img.id); closeCtx() }} />
+        <ContextMenuItem icon={Icons.SendToBack} label="Send to Back" onClick={() => { sendImageToBack(img.id); closeCtx() }} />
         <div className="ctx-separator" />
-        <button className="ctx-item ctx-danger" onClick={() => {
+        <ContextMenuItem icon={Icons.Delete} label="Delete" className="ctx-danger" onClick={() => {
           pushCanvasHistory()
           setInsertedImages(prev => prev.filter(i => i.id !== img.id))
           setActiveImageId(null)
           closeCtx()
-        }}>
-          <span className="ctx-label">Delete</span>
-        </button>
+        }} />
       </>
     )
   }
@@ -188,21 +277,15 @@ export function ContextMenu({
     if (!textBox) return null
     return (
       <>
-        <button className="ctx-item" onClick={() => { bringTextBoxToFront(textBox.id); closeCtx() }}>
-          <span className="ctx-label">Bring to Front</span>
-        </button>
-        <button className="ctx-item" onClick={() => { sendTextBoxToBack(textBox.id); closeCtx() }}>
-          <span className="ctx-label">Send to Back</span>
-        </button>
+        <ContextMenuItem icon={Icons.BringToFront} label="Bring to Front" onClick={() => { bringTextBoxToFront(textBox.id); closeCtx() }} />
+        <ContextMenuItem icon={Icons.SendToBack} label="Send to Back" onClick={() => { sendTextBoxToBack(textBox.id); closeCtx() }} />
         <div className="ctx-separator" />
-        <button className="ctx-item ctx-danger" onClick={() => {
+        <ContextMenuItem icon={Icons.Delete} label="Delete" className="ctx-danger" onClick={() => {
           pushCanvasHistory()
           setTextBoxes(prev => prev.filter(tb => tb.id !== textBox.id))
           setActiveTextBoxId(null)
           closeCtx()
-        }}>
-          <span className="ctx-label">Delete</span>
-        </button>
+        }} />
       </>
     )
   }

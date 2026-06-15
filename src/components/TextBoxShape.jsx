@@ -1,6 +1,15 @@
 import React, { useRef, useEffect, useState } from 'react'
 import katex from 'katex'
 
+// Helper to convert RGB to Hex
+const rgbToHex = (rgb) => {
+  if (!rgb) return '#000000'
+  if (rgb.startsWith('#')) return rgb
+  const match = rgb.match(/^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/)
+  if (!match) return '#000000'
+  return "#" + ((1 << 24) + (parseInt(match[1]) << 16) + (parseInt(match[2]) << 8) + parseInt(match[3])).toString(16).slice(1)
+}
+
 export function TextBoxShape({
   textBox,
   isSelected,
@@ -9,6 +18,9 @@ export function TextBoxShape({
   onResizeHandleMouseDown,
   onUpdateContent,
   onUpdateStyle,
+  onSelectionChange,
+  onEditingStart,
+  onEditingEnd,
 }) {
   const contentRef = useRef(null)
   const containerRef = useRef(null)
@@ -21,12 +33,75 @@ export function TextBoxShape({
   const [fontSizeInputValue, setFontSizeInputValue] = useState(null)
   const [editingMathSpan, setEditingMathSpan] = useState(null)
 
+  // Track selection-based styles for real-time toolbar feedback
+  const [selectionStyles, setSelectionStyles] = useState({
+    bold: false,
+    italic: false,
+    underline: false,
+    fontFamily: 'Times New Roman',
+    fontSize: 16,
+    align: 'left',
+    color: '#000000'
+  })
+
   const { x, y, w, h, content, fontFamily, fontSize, color, bold, italic, underline } = textBox
 
   const currentFontFamilyRef = useRef(fontFamily || 'Times New Roman')
   const currentFontSizeRef = useRef(fontSize || 16)
   const [currentFontFamily, setCurrentFontFamily] = useState(fontFamily || 'Times New Roman')
   const [currentFontSize, setCurrentFontSize] = useState(fontSize || 16)
+
+  // Update selection styles based on current cursor position/selection
+  const updateSelectionStyles = () => {
+    if (!isEditing || !contentRef.current) return
+
+    const styles = {
+      bold: document.queryCommandState('bold'),
+      italic: document.queryCommandState('italic'),
+      underline: document.queryCommandState('underline'),
+      fontFamily: document.queryCommandValue('fontFamily').replace(/['"]/g, '') || 'Times New Roman',
+      fontSize: parseInt(document.queryCommandValue('fontSize')) || 16,
+      color: rgbToHex(document.queryCommandValue('foreColor')) || '#000000',
+      align: 'left'
+    }
+
+    // Alignment is tricky with queryCommandValue
+    if (document.queryCommandState('justifyCenter')) styles.align = 'center'
+    else if (document.queryCommandState('justifyRight')) styles.align = 'right'
+    else if (document.queryCommandState('justifyFull')) styles.align = 'justify'
+
+    // Handle font size mapping (execCommand uses 1-7, but we want px)
+    // However, if we used styleWithCSS, it might return px.
+    // Let's try to get it from the computed style of the selection's parent if needed,
+    // but queryCommandValue is usually okay if we've been using execCommand.
+    
+    // Fallback for font size if it returns 1-7
+    if (styles.fontSize <= 7) {
+      const sizeMap = { 1: 10, 2: 13, 3: 16, 4: 18, 5: 24, 6: 32, 7: 48 }
+      styles.fontSize = sizeMap[styles.fontSize] || 16
+    }
+
+    setSelectionStyles(styles)
+    setCurrentFontFamily(styles.fontFamily)
+    setCurrentFontSize(styles.fontSize)
+
+    if (onSelectionChange) {
+      onSelectionChange(styles)
+    }
+  }
+
+  // Listener for selection changes
+  useEffect(() => {
+    if (!isEditing) return
+    
+    const handleSelectionChange = () => {
+      // Small delay to ensure DOM is updated
+      setTimeout(updateSelectionStyles, 0)
+    }
+
+    document.addEventListener('selectionchange', handleSelectionChange)
+    return () => document.removeEventListener('selectionchange', handleSelectionChange)
+  }, [isEditing])
 
   // Initialize local state from props only on mount
   useEffect(() => {
@@ -91,6 +166,7 @@ export function TextBoxShape({
     e.stopPropagation()
     setIsEditing(true)
     setShowToolbar(true)
+    if (onEditingStart) onEditingStart()
     // Clear placeholder if content is 'Type here...'
     if (contentRef.current && contentRef.current.innerHTML === 'Type here...') {
       contentRef.current.innerHTML = ''
@@ -114,6 +190,7 @@ export function TextBoxShape({
     if (isInteractingWithToolbarRef.current) return
     setIsEditing(false)
     setShowToolbar(false)
+    if (onEditingEnd) onEditingEnd()
     if (contentRef.current) {
       const content = contentRef.current.innerHTML
       const fontFamily = contentRef.current.style.fontFamily || 'Times New Roman'
@@ -157,6 +234,7 @@ export function TextBoxShape({
       e.preventDefault()
       setIsEditing(false)
       setShowToolbar(false)
+      if (onEditingEnd) onEditingEnd()
       // Restore content on escape
       if (contentRef.current) {
         contentRef.current.innerHTML = (content && content.trim()) ? content : 'Type here...'
@@ -386,12 +464,17 @@ export function TextBoxShape({
   }, [isEditing, editingMathSpan])
 
   const handleStyleChange = (style, value) => {
-    if (textBox[style] === value) return
     if (isEditing && contentRef.current) {
       const selection = window.getSelection()
       const hasSelection = selection.rangeCount > 0 && selection.toString().trim().length > 0
+      
+      // Focus if not focused
+      if (document.activeElement !== contentRef.current) {
+        contentRef.current.focus()
+      }
 
-      // Apply styles via execCommand when in editing mode
+      document.execCommand('styleWithCSS', false, true)
+
       if (style === 'bold') {
         document.execCommand('bold', false, null)
       } else if (style === 'italic') {
@@ -399,22 +482,37 @@ export function TextBoxShape({
       } else if (style === 'underline') {
         document.execCommand('underline', false, null)
       } else if (style === 'fontFamily') {
-        // Apply font-family directly to content element
-        contentRef.current.style.fontFamily = value
-        if (textBox.fontFamily !== value) {
+        if (hasSelection) {
+          document.execCommand('fontName', false, value)
+        } else {
+          // If no selection, apply to entire box as default
+          contentRef.current.style.fontFamily = value
           onUpdateStyle(textBox.id, 'fontFamily', value)
         }
         currentFontFamilyRef.current = value
         setCurrentFontFamily(value)
       } else if (style === 'fontSize') {
-        // Apply font-size directly to content element
-        contentRef.current.style.fontSize = `${value}px`
-        // Also update font-size for all MathQuill spans to match
-        const mathSpans = contentRef.current.querySelectorAll('.inline-mathquill .katex')
-        mathSpans.forEach(span => {
+        if (hasSelection) {
+          // execCommand font size is limited (1-7), so we use a span with style instead
+          const span = document.createElement('span')
           span.style.fontSize = `${value}px`
-        })
-        if (textBox.fontSize !== value) {
+          const range = selection.getRangeAt(0)
+          
+          // Better way: use document.execCommand with a temporary font size then replace
+          // but for simplicity and reliability with styleWithCSS:
+          document.execCommand('fontSize', false, '7') // Use size 7 as marker
+          const markers = contentRef.current.querySelectorAll('span[style*="font-size: xxx-large"], font[size="7"]')
+          markers.forEach(el => {
+            el.removeAttribute('size')
+            el.style.fontSize = `${value}px`
+          })
+        } else {
+          contentRef.current.style.fontSize = `${value}px`
+          // Also update font-size for all MathQuill spans to match
+          const mathSpans = contentRef.current.querySelectorAll('.inline-mathquill .katex')
+          mathSpans.forEach(span => {
+            span.style.fontSize = `${value}px`
+          })
           onUpdateStyle(textBox.id, 'fontSize', value)
         }
         currentFontSizeRef.current = value
@@ -425,15 +523,15 @@ export function TextBoxShape({
         else if (value === 'right') document.execCommand('justifyRight', false, null)
       } else if (style === 'color') {
         if (hasSelection) {
-          document.execCommand('styleWithCSS', false, true)
           document.execCommand('foreColor', false, value)
         } else {
           contentRef.current.style.color = value
-        }
-        if (textBox.color !== value) {
           onUpdateStyle(textBox.id, 'color', value)
         }
       }
+      
+      // Force update selection styles after command
+      setTimeout(updateSelectionStyles, 10)
     }
   }
 
@@ -526,7 +624,10 @@ export function TextBoxShape({
               const value = e.target.value
               handleStyleChange('fontFamily', value)
             }}
-            onMouseDown={markToolbarInteraction}
+            onMouseDown={(e) => {
+              markToolbarInteraction()
+              // e.preventDefault() // Don't prevent default on select as it might prevent opening dropdown
+            }}
             style={{
               backgroundColor: '#ffffff',
               color: '#374151',
@@ -632,144 +733,184 @@ export function TextBoxShape({
           {/* Bold */}
             <button
               type="button"
-              onClick={() => handleStyleChange('bold', !bold)}
-            onMouseDown={markToolbarInteraction}
+              onClick={() => handleStyleChange('bold', !selectionStyles.bold)}
+              onMouseDown={(e) => {
+                e.preventDefault()
+                markToolbarInteraction()
+              }}
               style={{
-              backgroundColor: bold ? '#e5e7eb' : '#ffffff',
-              color: '#374151',
-              border: '1px solid #d1d5db',
-              borderRadius: '4px',
-              padding: '4px 8px',
-              fontSize: '12px',
-              fontWeight: 'bold',
-              cursor: 'pointer',
-            }}
-          >
-            B
-          </button>
+                backgroundColor: selectionStyles.bold ? '#e5e7eb' : '#ffffff',
+                color: '#374151',
+                border: '1px solid #d1d5db',
+                borderRadius: '4px',
+                padding: '4px 8px',
+                fontSize: '12px',
+                fontWeight: 'bold',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center'
+              }}
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ width: '16px', height: '16px' }} className="icon icon-tabler icons-tabler-outline icon-tabler-bold">
+                <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                <path d="M7 5h6a3.5 3.5 0 0 1 0 7h-6l0 -7" />
+                <path d="M13 12h1a3.5 3.5 0 0 1 0 7h-7v-7" />
+              </svg>
+            </button>
 
-          {/* Italic */}
+            {/* Italic */}
             <button
               type="button"
-              onClick={() => handleStyleChange('italic', !italic)}
-            onMouseDown={markToolbarInteraction}
+              onClick={() => handleStyleChange('italic', !selectionStyles.italic)}
+              onMouseDown={(e) => {
+                e.preventDefault()
+                markToolbarInteraction()
+              }}
               style={{
-              backgroundColor: italic ? '#e5e7eb' : '#ffffff',
-              color: '#374151',
-              border: '1px solid #d1d5db',
-              borderRadius: '4px',
-              padding: '4px 8px',
-              fontSize: '12px',
-              fontStyle: 'italic',
-              cursor: 'pointer',
-            }}
-          >
-            I
-          </button>
+                backgroundColor: selectionStyles.italic ? '#e5e7eb' : '#ffffff',
+                color: '#374151',
+                border: '1px solid #d1d5db',
+                borderRadius: '4px',
+                padding: '4px 8px',
+                fontSize: '12px',
+                fontStyle: 'italic',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center'
+              }}
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ width: '16px', height: '16px' }} className="icon icon-tabler icons-tabler-outline icon-tabler-italic">
+                <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                <path d="M11 5l6 0" />
+                <path d="M7 19l6 0" />
+                <path d="M14 5l-4 14" />
+              </svg>
+            </button>
 
-          {/* Underline */}
+            {/* Underline */}
             <button
               type="button"
-              onClick={() => handleStyleChange('underline', !underline)}
-            onMouseDown={markToolbarInteraction}
+              onClick={() => handleStyleChange('underline', !selectionStyles.underline)}
+              onMouseDown={(e) => {
+                e.preventDefault()
+                markToolbarInteraction()
+              }}
               style={{
-              backgroundColor: underline ? '#e5e7eb' : '#ffffff',
-              color: '#374151',
-              border: '1px solid #d1d5db',
-              borderRadius: '4px',
-              padding: '4px 8px',
-              fontSize: '12px',
-              textDecoration: 'underline',
-              cursor: 'pointer',
-            }}
-          >
-            U
-          </button>
+                backgroundColor: selectionStyles.underline ? '#e5e7eb' : '#ffffff',
+                color: '#374151',
+                border: '1px solid #d1d5db',
+                borderRadius: '4px',
+                padding: '4px 8px',
+                fontSize: '12px',
+                textDecoration: 'underline',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center'
+              }}
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ width: '16px', height: '16px' }} className="icon icon-tabler icons-tabler-outline icon-tabler-underline">
+                <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                <path d="M7 5v5a5 5 0 0 0 10 0v-5" />
+                <path d="M5 19h14" />
+              </svg>
+            </button>
 
-          <div style={{ width: '1px', backgroundColor: '#4b5563' }} />
-          {/* Alignment buttons with SVG icons like RibbonToolbar */}
-          <button
-            type="button"
-            onClick={() => handleStyleChange('align', 'left')}
-            onMouseDown={markToolbarInteraction}
-            style={{
-              backgroundColor: '#ffffff',
-              color: '#374151',
-              border: '1px solid #d1d5db',
-              borderRadius: '4px',
-              padding: '4px 8px',
-              fontSize: '12px',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center'
-            }}
-            title="Align Left"
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ width: '16px', height: '16px' }}>
-              <line x1="17" y1="10" x2="3" y2="10"></line>
-              <line x1="21" y1="6" x2="3" y2="6"></line>
-              <line x1="21" y1="14" x2="3" y2="14"></line>
-              <line x1="17" y1="18" x2="3" y2="18"></line>
-            </svg>
-          </button>
-          <button
-            type="button"
-            onClick={() => handleStyleChange('align', 'center')}
-            onMouseDown={markToolbarInteraction}
-            style={{
-              backgroundColor: '#ffffff',
-              color: '#374151',
-              border: '1px solid #d1d5db',
-              borderRadius: '4px',
-              padding: '4px 8px',
-              fontSize: '12px',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center'
-            }}
-            title="Align Center"
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ width: '16px', height: '16px' }}>
-              <line x1="18" y1="10" x2="6" y2="10"></line>
-              <line x1="21" y1="6" x2="3" y2="6"></line>
-              <line x1="21" y1="14" x2="3" y2="14"></line>
-              <line x1="18" y1="18" x2="6" y2="18"></line>
-            </svg>
-          </button>
-          <button
-            type="button"
-            onClick={() => handleStyleChange('align', 'right')}
-            onMouseDown={markToolbarInteraction}
-            style={{
-              backgroundColor: '#ffffff',
-              color: '#374151',
-              border: '1px solid #d1d5db',
-              borderRadius: '4px',
-              padding: '4px 8px',
-              fontSize: '12px',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center'
-            }}
-            title="Align Right"
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ width: '16px', height: '16px' }}>
-              <line x1="21" y1="10" x2="7" y2="10"></line>
-              <line x1="21" y1="6" x2="3" y2="6"></line>
-              <line x1="21" y1="14" x2="3" y2="14"></line>
-              <line x1="21" y1="18" x2="7" y2="18"></line>
-            </svg>
-          </button>
+            <div style={{ width: '1px', backgroundColor: '#4b5563' }} />
+            {/* Alignment buttons with SVG icons like RibbonToolbar */}
+            <button
+              type="button"
+              onClick={() => handleStyleChange('align', 'left')}
+              onMouseDown={(e) => {
+                e.preventDefault()
+                markToolbarInteraction()
+              }}
+              style={{
+                backgroundColor: selectionStyles.align === 'left' ? '#e5e7eb' : '#ffffff',
+                color: '#374151',
+                border: '1px solid #d1d5db',
+                borderRadius: '4px',
+                padding: '4px 8px',
+                fontSize: '12px',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center'
+              }}
+              title="Align Left"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ width: '16px', height: '16px' }} className="icon icon-tabler icons-tabler-outline icon-tabler-align-left">
+                <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                <path d="M4 6l16 0" />
+                <path d="M4 12l10 0" />
+                <path d="M4 18l14 0" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleStyleChange('align', 'center')}
+              onMouseDown={(e) => {
+                e.preventDefault()
+                markToolbarInteraction()
+              }}
+              style={{
+                backgroundColor: selectionStyles.align === 'center' ? '#e5e7eb' : '#ffffff',
+                color: '#374151',
+                border: '1px solid #d1d5db',
+                borderRadius: '4px',
+                padding: '4px 8px',
+                fontSize: '12px',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center'
+              }}
+              title="Align Center"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ width: '16px', height: '16px' }} className="icon icon-tabler icons-tabler-outline icon-tabler-align-center">
+                <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                <path d="M4 6l16 0" />
+                <path d="M8 12l8 0" />
+                <path d="M6 18l12 0" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleStyleChange('align', 'right')}
+              onMouseDown={(e) => {
+                e.preventDefault()
+                markToolbarInteraction()
+              }}
+              style={{
+                backgroundColor: selectionStyles.align === 'right' ? '#e5e7eb' : '#ffffff',
+                color: '#374151',
+                border: '1px solid #d1d5db',
+                borderRadius: '4px',
+                padding: '4px 8px',
+                fontSize: '12px',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center'
+              }}
+              title="Align Right"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ width: '16px', height: '16px' }} className="icon icon-tabler icons-tabler-outline icon-tabler-align-right">
+                <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                <path d="M4 6l16 0" />
+                <path d="M10 12l10 0" />
+                <path d="M6 18l14 0" />
+              </svg>
+            </button>
 
           <div style={{ width: '1px', backgroundColor: '#4b5563' }} />
 
           {/* Color picker */}
           <input
             type="color"
-            value={color || '#000000'}
+            value={selectionStyles.color || '#000000'}
             onChange={(e) => {
               const value = e.target.value
 

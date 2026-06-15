@@ -800,6 +800,51 @@ export function useCanvas({
         }
       }
 
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key) && !cmdOrCtrl) {
+        if (activeShapeId) {
+          e.preventDefault();
+          pushCanvasHistory();
+          setShapes(prev => prev.map(s => {
+            if (s.id !== activeShapeId) return s;
+            let dx = 0, dy = 0;
+            if (e.key === 'ArrowUp') dy = -2;
+            else if (e.key === 'ArrowDown') dy = 2;
+            else if (e.key === 'ArrowLeft') dx = -2;
+            else if (e.key === 'ArrowRight') dx = 2;
+            return { ...s, x: s.x + dx, y: s.y + dy };
+          }));
+          return;
+        }
+        if (activeTextBoxId) {
+          e.preventDefault();
+          pushCanvasHistory();
+          setTextBoxes(prev => prev.map(tb => {
+            if (tb.id !== activeTextBoxId) return tb;
+            let dx = 0, dy = 0;
+            if (e.key === 'ArrowUp') dy = -2;
+            else if (e.key === 'ArrowDown') dy = 2;
+            else if (e.key === 'ArrowLeft') dx = -2;
+            else if (e.key === 'ArrowRight') dx = 2;
+            return { ...tb, x: tb.x + dx, y: tb.y + dy };
+          }));
+          return;
+        }
+        if (activeImageId) {
+          e.preventDefault();
+          pushCanvasHistory();
+          setInsertedImages(prev => prev.map(img => {
+            if (img.id !== activeImageId) return img;
+            let dx = 0, dy = 0;
+            if (e.key === 'ArrowUp') dy = -2;
+            else if (e.key === 'ArrowDown') dy = 2;
+            else if (e.key === 'ArrowLeft') dx = -2;
+            else if (e.key === 'ArrowRight') dx = 2;
+            return { ...img, x: img.x + dx, y: img.y + dy };
+          }));
+          return;
+        }
+      }
+
       if (cmdOrCtrl && e.key.toLowerCase() === 'z' && !e.shiftKey) {
         e.preventDefault();
         performUndo();
@@ -856,7 +901,7 @@ export function useCanvas({
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [activeImageId, activeShapeId, editor, unifiedTimeline, unifiedRedoTimeline])
+  }, [activeImageId, activeShapeId, activeTextBoxId, editor, unifiedTimeline, unifiedRedoTimeline])
 
   // Handle shape and crop mouse moves
   useEffect(() => {

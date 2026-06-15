@@ -7,6 +7,12 @@ import { normalizeLatex } from './utils/normalizeLatex.js'
 export default function MathQuillEquationView({ node, updateAttributes, selected, editor, getPos }) {
   const { clearCanvasSelection, setActiveMathField, clearActiveMathField } = useEditorBridge()
 
+  // Track whether the last mousedown was followed by a drag, so we can
+  // skip the click-handler's node-selection when the user was just
+  // releasing a text-selection drag over the equation.
+  const isDraggingRef = useRef(false)
+  const mouseDownXRef = useRef(0)
+  const mouseDownYRef = useRef(0)
   const [isEditing, setIsEditing] = useState(() => {
     const initLatex = node.attrs.latex
     return !initLatex || initLatex.startsWith('__cmd__:')
@@ -15,7 +21,7 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
   const mqRef = useRef(null)
   const wrapperRef = useRef(null)
   const mathFieldRef = useRef(null)
-  const handleConfirmRef = useRef(() => {})
+  const handleConfirmRef = useRef(() => { })
 
   const handleConfirm = useCallback(() => {
     if (!mathFieldRef.current) return
@@ -111,9 +117,9 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
       clearTimeout(focusTimer)
       clearActiveMathField(mathField)
     }
-  // Intentionally omit node.attrs.latex:
-  // it is only needed when entering edit mode, and including it can re-run
-  // this effect during confirm/updateAttribute cycles while isEditing is still true.
+    // Intentionally omit node.attrs.latex:
+    // it is only needed when entering edit mode, and including it can re-run
+    // this effect during confirm/updateAttribute cycles while isEditing is still true.
   }, [isEditing, setActiveMathField, clearActiveMathField])
 
   useEffect(() => {
@@ -166,6 +172,7 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
       as="span"
       ref={wrapperRef}
       onKeyDown={handleKeyDown}
+      draggable={false}
       className={`mathquill-inline-wrapper ${selected ? 'is-selected' : ''} ${isEditing ? 'is-editing' : 'is-confirmed'}`}
       data-latex={node.attrs.latex || ''}
     >
@@ -180,7 +187,13 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
               onMouseDown={(e) => e.stopPropagation()}
             />
             {node.attrs.fill !== 'transparent' && (
-              <button type="button" className="btn-clear" onClick={(e) => { e.stopPropagation(); updateAttributes({ fill: 'transparent' }) }} title="Clear Fill">×</button>
+              <button type="button" className="btn-clear" onClick={(e) => { e.stopPropagation(); updateAttributes({ fill: 'transparent' }) }} title="Clear Fill">
+                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                  <path d="M18 6l-12 12" />
+                  <path d="M6 6l12 12" />
+                </svg>
+              </button>
             )}
           </span>
           <span className="toolbar-item">
@@ -192,7 +205,13 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
               onMouseDown={(e) => e.stopPropagation()}
             />
             {node.attrs.stroke !== 'transparent' && (
-              <button type="button" className="btn-clear" onClick={(e) => { e.stopPropagation(); updateAttributes({ stroke: 'transparent', strokeWidth: 0 }) }} title="Clear Outline">×</button>
+              <button type="button" className="btn-clear" onClick={(e) => { e.stopPropagation(); updateAttributes({ stroke: 'transparent', strokeWidth: 0 }) }} title="Clear Outline">
+                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                  <path d="M18 6l-12 12" />
+                  <path d="M6 6l12 12" />
+                </svg>
+              </button>
             )}
           </span>
           {node.attrs.stroke !== 'transparent' && (
@@ -226,23 +245,45 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
           <span ref={mqRef} className="mathquill-editable-field" />
           <span className="mathquill-inline-controls">
             <button type="button" onClick={handleConfirm} className="btn-quill-confirm" title="Confirm (Enter)">
-              ✓
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" className="icon icon-tabler icons-tabler-outline icon-tabler-check">
+                <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                <path d="M5 12l5 5l10 -10" />
+              </svg>
             </button>
             <button type="button" onClick={handleCancel} className="btn-quill-cancel" title="Cancel (Esc)">
-              ×
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" className="icon icon-tabler icons-tabler-outline icon-tabler-x">
+                <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                <path d="M18 6l-12 12" />
+                <path d="M6 6l12 12" />
+              </svg>
             </button>
           </span>
         </span>
       ) : (
         <span
+          onMouseDown={(e) => {
+            // Record the start position so we can detect drag vs plain click
+            isDraggingRef.current = false
+            mouseDownXRef.current = e.clientX
+            mouseDownYRef.current = e.clientY
+          }}
+          onMouseMove={(e) => {
+            // If the mouse moves more than 4px during a press it's a drag
+            if (
+              Math.abs(e.clientX - mouseDownXRef.current) > 4 ||
+              Math.abs(e.clientY - mouseDownYRef.current) > 4
+            ) {
+              isDraggingRef.current = true
+            }
+          }}
           onClick={(e) => {
+            // If the user was dragging (text-selection), don't steal focus/selection
+            if (isDraggingRef.current) return
             if (typeof getPos === 'function' && editor) {
               e.preventDefault()
               e.stopPropagation()
               clearCanvasSelection()
               editor.commands.setNodeSelection(getPos())
-              editor.commands.blur()
-              window.getSelection()?.removeAllRanges()
             }
           }}
           onDoubleClick={(e) => {

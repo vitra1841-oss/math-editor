@@ -141,9 +141,9 @@
   This guarantees content always starts at exactly the top margin (1 cm)
   on every A4 page, regardless of which page it is.
 */
-.page-gap-widget + *,
-.page-break-node + *,
-.page-editor-container .ProseMirror > *:first-child {
+.page-gap-widget+*,
+.page-break-node+*,
+.page-editor-container .ProseMirror>*:first-child {
   margin-top: 0 !important;
 }
 
@@ -210,8 +210,6 @@
   margin: 0 2px;
   cursor: pointer;
   transition: all var(--transition-fast);
-  -webkit-user-select: none;
-  user-select: none;
 }
 
 .mathquill-katex-confirmed:hover {
@@ -262,21 +260,19 @@
 /* Premium Floating Customization Toolbar for Equations */
 .mathquill-floating-toolbar {
   position: absolute;
-  bottom: 110%;
+  bottom: 115%;
   left: 50%;
   transform: translateX(-50%);
   background-color: #ffffff;
-  border: 1px solid #d1d5db;
-  border-radius: 6px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
-  padding: 5px 10px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+  padding: 6px 12px;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   z-index: 1001;
   font-family: var(--font-sans);
-  font-size: 12px;
-  color: #374151;
   white-space: nowrap;
   -webkit-user-select: none;
   user-select: none;
@@ -289,7 +285,7 @@
 .mathquill-floating-toolbar .toolbar-item {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 8px;
 }
 
 .mathquill-floating-toolbar label {
@@ -297,13 +293,14 @@
   font-size: 11px;
   color: #6b7280;
   text-transform: uppercase;
+  letter-spacing: 0.05em;
 }
 
 .mathquill-floating-toolbar input[type="color"] {
-  width: 18px;
-  height: 18px;
+  width: 22px;
+  height: 22px;
   border: 1px solid #d1d5db;
-  border-radius: 3px;
+  border-radius: 4px;
   padding: 0;
   cursor: pointer;
   background: none;
@@ -314,13 +311,14 @@
 }
 
 .mathquill-floating-toolbar select {
-  font-size: 11px;
+  font-size: 12px;
   border: 1px solid #d1d5db;
   border-radius: 4px;
-  padding: 1px 4px;
+  padding: 2px 6px;
   outline: none;
   background-color: #ffffff;
   cursor: pointer;
+  height: 24px;
   pointer-events: auto !important;
   z-index: 1002;
 }
@@ -330,18 +328,20 @@
   border: none;
   color: #ef4444;
   font-weight: bold;
-  font-size: 13px;
+  font-size: 14px;
   cursor: pointer;
-  padding: 0 2px;
+  padding: 0 4px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   line-height: 1;
+  transition: all 0.15s ease;
   pointer-events: auto !important;
 }
 
 .mathquill-floating-toolbar .btn-clear:hover {
   color: #dc2626;
+  transform: scale(1.1);
 }
 
 .mathquill-katex-error {
@@ -381,18 +381,24 @@
 
 .btn-quill-confirm,
 .btn-quill-cancel {
-  width: 20px;
-  height: 20px;
+  width: 26px !important;
+  height: 26px !important;
   border-radius: 4px;
   border: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 11px;
-  font-weight: 600;
   cursor: pointer;
   color: #ffffff;
   transition: all var(--transition-fast);
+  padding: 0 !important;
+}
+
+.btn-quill-confirm svg,
+.btn-quill-cancel svg {
+  width: 14px !important;
+  height: 14px !important;
+  display: block;
 }
 
 .btn-quill-confirm {
@@ -436,11 +442,15 @@
   flex-direction: column;
   flex-shrink: 0;
   transform: translateX(100%);
-  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.3s;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .math-task-pane.is-open {
   transform: translateX(0);
+  visibility: visible;
+  pointer-events: auto;
 }
 
 .pane-header {
@@ -805,8 +815,8 @@
 }
 
 .ribbon-panel .btn-format svg {
-  width: 16px !important;
-  height: 16px !important;
+  width: 22px !important;
+  height: 22px !important;
 }
 
 .ribbon-panel .select-format {
@@ -831,8 +841,8 @@
 }
 
 .ribbon-panel .btn-picker svg {
-  width: 16px !important;
-  height: 16px !important;
+  width: 22px !important;
+  height: 22px !important;
 }
 
 .ribbon-panel .btn-word-icon {
@@ -842,8 +852,8 @@
 }
 
 .ribbon-panel .btn-word-icon svg {
-  width: 18px !important;
-  height: 18px !important;
+  width: 30px !important;
+  height: 30px !important;
 }
 
 .ribbon-panel .btn-word-icon span {
@@ -874,6 +884,14 @@
   width: 32px !important;
   min-width: 32px !important;
   border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ribbon-panel .btn-quill-template svg {
+  width: 22px !important;
+  height: 22px !important;
 }
 
 .ribbon-panel .btn-quill-template .tmpl-icon {
@@ -1009,8 +1027,8 @@
 }
 
 .btn-format svg {
-  width: 18px !important;
-  height: 18px !important;
+  width: 22px !important;
+  height: 22px !important;
 }
 
 .btn-picker svg,
@@ -1375,7 +1393,7 @@
   border: 1px solid #e5e7eb;
   border-radius: 8px;
   box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
-  min-width: 180px;
+  min-width: 200px;
   padding: 6px;
   display: flex;
   flex-direction: column;
@@ -1389,20 +1407,34 @@
 .ctx-item {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   width: 100%;
-  height: 32px;
+  height: 34px;
   border: none;
   background: transparent;
-  padding: 0 12px;
+  padding: 0 10px;
   border-radius: 5px;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 500;
   color: #374151;
   cursor: pointer;
   text-align: left;
   transition: background-color 0.15s ease, color 0.15s ease;
   box-sizing: border-box;
+  gap: 10px;
+}
+
+.ctx-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  color: #6b7280;
+  flex-shrink: 0;
+}
+
+.ctx-item:hover .ctx-icon {
+  color: #111827;
 }
 
 .ctx-item:hover {
@@ -1416,7 +1448,15 @@
   font-weight: 600;
 }
 
+.ctx-item.is-active .ctx-icon {
+  color: #2563eb;
+}
+
 .ctx-item.ctx-danger {
+  color: #ef4444;
+}
+
+.ctx-item.ctx-danger .ctx-icon {
   color: #ef4444;
 }
 
@@ -1427,17 +1467,19 @@
 
 .ctx-label {
   flex-grow: 1;
+  white-space: nowrap;
 }
 
 .ctx-shortcut {
   font-size: 11px;
   color: #9ca3af;
-  margin-left: 12px;
+  margin-left: auto;
+  font-weight: 400;
 }
 
 .ctx-separator {
   height: 1px;
-  background-color: #e5e7eb;
+  background-color: #f3f4f6;
   margin: 4px 6px;
 }
 
@@ -1446,17 +1488,18 @@
 .ctx-width-selector {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  height: 32px;
-  padding: 0 12px;
+  height: 34px;
+  padding: 0 10px;
   box-sizing: border-box;
+  gap: 10px;
 }
 
 .ctx-color-picker-item .ctx-label,
 .ctx-width-selector .ctx-label {
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 500;
   color: #374151;
+  flex-grow: 1;
 }
 
 .ctx-color-picker-wrapper {
@@ -1464,8 +1507,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
   border-radius: 4px;
   border: 1px solid #d1d5db;
   cursor: pointer;

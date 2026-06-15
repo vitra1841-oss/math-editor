@@ -47,6 +47,71 @@ export default function App() {
   const currentFontFamilyRef = useRef('')
   const currentFontSizeRef = useRef(16)
   const editorRef = useRef(null)
+  const [editingTextBoxId, setEditingTextBoxId] = useState(null)
+  const [textBoxStyles, setTextBoxStyles] = useState(null)
+  const [selectionUpdateCount, setSelectionUpdateCount] = useState(0)
+
+  // ── Proxy Editor for TextBox ──────────────────────────────────────────
+  const textBoxEditorProxy = React.useMemo(() => {
+    if (!editingTextBoxId || !textBoxStyles) return null;
+    
+    const proxy = {
+      isActive: (name, attrs) => {
+        if (name === 'bold') return !!textBoxStyles.bold;
+        if (name === 'italic') return !!textBoxStyles.italic;
+        if (name === 'customUnderline') return !!textBoxStyles.underline;
+        if (name === 'paragraph' && attrs?.align) return textBoxStyles.align === attrs.align;
+        return false;
+      },
+      getAttributes: (name) => {
+        if (name === 'textStyle') return { fontFamily: textBoxStyles.fontFamily };
+        if (name === 'fontSize') return { size: `${textBoxStyles.fontSize}px` };
+        if (name === 'textColor') return { color: textBoxStyles.color };
+        if (name === 'textHighlight') return { color: 'transparent' };
+        return {};
+      },
+      chain: () => {
+        const chainObj = {
+          focus: () => chainObj,
+          toggleBold: () => { document.execCommand('bold'); return chainObj; },
+          toggleItalic: () => { document.execCommand('italic'); return chainObj; },
+          toggleMark: (name) => { 
+            if (name === 'customUnderline') document.execCommand('underline');
+            return chainObj; 
+          },
+          toggleStrike: () => { document.execCommand('strikeThrough'); return chainObj; },
+          setFontFamily: (font) => { document.execCommand('fontName', false, font); return chainObj; },
+          unsetFontFamily: () => { document.execCommand('fontName', false, 'Times New Roman'); return chainObj; },
+          setFontSize: (size) => { 
+            const val = parseInt(size);
+            document.execCommand('styleWithCSS', false, true);
+            document.execCommand('fontSize', false, '7');
+            const markers = document.querySelectorAll('.text-box-shape [contenteditable="true"] span[style*="font-size: xxx-large"], .text-box-shape [contenteditable="true"] font[size="7"]');
+            markers.forEach(el => { el.removeAttribute('size'); el.style.fontSize = `${val}px`; });
+            return chainObj; 
+          },
+          setTextColor: (color) => { document.execCommand('foreColor', false, color); return chainObj; },
+          unsetTextColor: () => { document.execCommand('foreColor', false, '#000000'); return chainObj; },
+          setTextHighlight: () => chainObj,
+          unsetTextHighlight: () => chainObj,
+          updateAttributes: (type, attrs) => {
+            if (attrs.align) {
+              if (attrs.align === 'left') document.execCommand('justifyLeft');
+              if (attrs.align === 'center') document.execCommand('justifyCenter');
+              if (attrs.align === 'right') document.execCommand('justifyRight');
+            }
+            return chainObj;
+          },
+          run: () => {
+            // Commands applied
+          }
+        };
+        return chainObj;
+      }
+    };
+    return proxy;
+  }, [editingTextBoxId, textBoxStyles]);
+
   const canvasDataRef = useRef({ shapesRef: { current: [] }, insertedImagesRef: { current: [] }, textBoxesRef: { current: [] } })
   const onWorkspaceLoadedRef = useRef(null)
   const clearCanvasHistoryRef = useRef(null)
@@ -135,7 +200,7 @@ export default function App() {
     if (!isRestoringRef.current) triggerAutoSave()
   }, [shapes, insertedImages, textBoxes, workspaceTitle])
 
-  const editor = activeEditor
+  const editor = editingTextBoxId ? textBoxEditorProxy : activeEditor
   const hasActiveCanvas = !!(activeShapeId || activeImageId || activeTextBoxId)
 
   // ── Resolve active editor ─────────────────────────────────────────────
@@ -218,6 +283,7 @@ export default function App() {
 
   const stableOnUpdate = useCallback((json, editorInstance) => {
     onContentChangeRef.current(json)
+    setSelectionUpdateCount(prev => prev + 1)
     if (editorInstance && editorInstance.can().undo()) {
       if (onTextChangeTrackRef.current) onTextChangeTrackRef.current()
     }
@@ -225,6 +291,7 @@ export default function App() {
 
   const stableOnSelectionUpdate = useCallback((editorInstance) => {
     setActiveEditor(editorInstance)
+    setSelectionUpdateCount(prev => prev + 1)
 
     const family = editorInstance.getAttributes('textStyle').fontFamily || ''
     if (family !== currentFontFamilyRef.current) {
@@ -790,6 +857,12 @@ export default function App() {
                     onResizeHandleMouseDown={handleTextBoxResizeHandleMouseDown}
                     onUpdateContent={updateTextBoxContent}
                     onUpdateStyle={updateTextBoxStyle}
+                    onSelectionChange={(styles) => setTextBoxStyles(styles)}
+                    onEditingStart={() => setEditingTextBoxId(textBox.id)}
+                    onEditingEnd={() => {
+                      setEditingTextBoxId(null)
+                      setTextBoxStyles(null)
+                    }}
                     onClick={(e) => e.stopPropagation()}
                   />
                 ))}

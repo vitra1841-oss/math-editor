@@ -9,12 +9,92 @@ import {
 } from '../constants/layout.js'
 
 const MATH_TEMPLATES = [
-  { label: 'Fraction', latex: '__cmd__:\\frac', icon: '\u00BD' },
-  { label: 'Square Root', latex: '__cmd__:\\sqrt', icon: '\u221A' },
-  { label: 'Power', latex: '__cmd__:^', icon: 'x\u02B8' },
-  { label: 'Subscript', latex: '__cmd__:_', icon: 'x\u1D67' },
-  { label: 'Sum', latex: '__cmd__:\\sum', icon: '\u2211' },
-  { label: 'Integral', latex: '__cmd__:\\int', icon: '\u222B' },
+  {
+    label: 'Fraction',
+    latex: '__cmd__:\\frac',
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+        {/* small x top-left */}
+        <path d="M3 4l5 5" />
+        <path d="M8 4l-5 5" />
+        {/* diagonal slash */}
+        <path d="M18 4l-13 16" />
+        {/* small y bottom-right: two arms + stem */}
+        <path d="M14 15l2.5 3.5" />
+        <path d="M19 15l-2.5 3.5" />
+        <path d="M16.5 18.5l0 3" />
+      </svg>
+    )
+  },
+  {
+    label: 'Square Root',
+    latex: '__cmd__:\\sqrt',
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+        {/* radical symbol */}
+        <path d="M2 13l3 0l3 7l3.5 -18l12 0" />
+        {/* x under radical – consistent crossing diagonals */}
+        <path d="M14 10l5 6" />
+        <path d="M19 10l-5 6" />
+      </svg>
+    )
+  },
+  {
+    label: 'Power',
+    latex: '__cmd__:^',
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+        {/* x – main left area, consistent crossing diagonals */}
+        <path d="M3 10l7 7" />
+        <path d="M10 10l-7 7" />
+        {/* y – superscript top-right, small V + stem */}
+        <path d="M15 3l3 4" />
+        <path d="M21 3l-3 4" />
+        <path d="M18 7l0 4" />
+      </svg>
+    )
+  },
+  {
+    label: 'Subscript',
+    latex: '__cmd__:_',
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+        {/* x – main left area, same style as power */}
+        <path d="M3 7l7 7" />
+        <path d="M10 7l-7 7" />
+        {/* y – subscript bottom-right, small V + stem */}
+        <path d="M15 14l3 4" />
+        <path d="M21 14l-3 4" />
+        <path d="M18 18l0 4" />
+      </svg>
+    )
+  },
+  {
+    label: 'Sum',
+    latex: '__cmd__:\\sum',
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+        <path d="M18 16v2a1 1 0 0 1 -1 1h-11l6 -7l-6 -7h11a1 1 0 0 1 1 1v2" />
+      </svg>
+    )
+  },
+  {
+    label: 'Integral',
+    latex: '__cmd__:\\int',
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+        <path d="M3 19a2 2 0 0 0 2 2c2 0 2 -4 3 -9s1 -9 3 -9a2 2 0 0 1 2 2" />
+        <path d="M14 12l6 6" />
+        <path d="M14 18l6 -6" />
+      </svg>
+    )
+  },
 ]
 
 const TEXT_COLORS = {
@@ -219,11 +299,12 @@ export function RibbonToolbar({
                 }}
                 title="Create a completely new workspace document"
               >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-                  <polyline points="14 2 14 8 20 8"></polyline>
-                  <line x1="12" y1="18" x2="12" y2="12"></line>
-                  <line x1="9" y1="15" x2="15" y2="15"></line>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="icon icon-tabler icons-tabler-outline icon-tabler-file-plus">
+                  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                  <path d="M14 3v4a1 1 0 0 0 1 1h4" />
+                  <path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2" />
+                  <path d="M12 11l0 6" />
+                  <path d="M9 14l6 0" />
                 </svg>
                 <span>New Document</span>
               </button>
@@ -279,11 +360,13 @@ export function RibbonToolbar({
                 disabled={workspacesList.length <= 1}
                 title="Delete the currently selected workspace document permanently"
               >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                  <polyline points="3 6 5 6 21 6"></polyline>
-                  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-                  <line x1="10" y1="11" x2="10" y2="17"></line>
-                  <line x1="14" y1="11" x2="14" y2="17"></line>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="icon icon-tabler icons-tabler-outline icon-tabler-trash">
+                  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                  <path d="M4 7l16 0" />
+                  <path d="M10 11l0 6" />
+                  <path d="M14 11l0 6" />
+                  <path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12" />
+                  <path d="M9 7v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3" />
                 </svg>
                 <span>Delete</span>
               </button>
@@ -304,9 +387,10 @@ export function RibbonToolbar({
                   className="btn-format"
                   title="Undo (Ctrl+Z)"
                 >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M3 7v6h6" />
-                    <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13" />
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="icon icon-tabler icons-tabler-outline icon-tabler-arrow-back-up">
+                    <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                    <path d="M9 14l-4 -4l4 -4" />
+                    <path d="M5 10h11a4 4 0 1 1 0 8h-1" />
                   </svg>
                 </button>
                 <button
@@ -315,9 +399,10 @@ export function RibbonToolbar({
                   className="btn-format"
                   title="Redo (Ctrl+Y)"
                 >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M21 7v6h-6" />
-                    <path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7" />
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="icon icon-tabler icons-tabler-outline icon-tabler-arrow-back-up" style={{ transform: 'scaleX(-1)' }}>
+                    <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                    <path d="M9 14l-4 -4l4 -4" />
+                    <path d="M5 10h11a4 4 0 1 1 0 8h-1" />
                   </svg>
                 </button>
               </div>
@@ -330,32 +415,53 @@ export function RibbonToolbar({
                 {/* Basic styles */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: '3px' }}>
                   <button
+                    onMouseDown={(e) => e.preventDefault()}
                     onClick={() => editor && editor.chain().focus().toggleBold().run()}
                     className={`btn-format ${editor && editor.isActive('bold') ? 'is-active' : ''}`}
                     title="Bold"
                   >
-                    <b>B</b>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="icon icon-tabler icons-tabler-outline icon-tabler-bold">
+                      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                      <path d="M7 5h6a3.5 3.5 0 0 1 0 7h-6l0 -7" />
+                      <path d="M13 12h1a3.5 3.5 0 0 1 0 7h-7v-7" />
+                    </svg>
                   </button>
                   <button
+                    onMouseDown={(e) => e.preventDefault()}
                     onClick={() => editor && editor.chain().focus().toggleItalic().run()}
                     className={`btn-format ${editor && editor.isActive('italic') ? 'is-active' : ''}`}
                     title="Italic"
                   >
-                    <i>I</i>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="icon icon-tabler icons-tabler-outline icon-tabler-italic">
+                      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                      <path d="M11 5l6 0" />
+                      <path d="M7 19l6 0" />
+                      <path d="M14 5l-4 14" />
+                    </svg>
                   </button>
                   <button
+                    onMouseDown={(e) => e.preventDefault()}
                     onClick={() => editor && editor.chain().focus().toggleMark('customUnderline').run()}
                     className={`btn-format ${editor && editor.isActive('customUnderline') ? 'is-active' : ''}`}
                     title="Underline"
                   >
-                    <u>U</u>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="icon icon-tabler icons-tabler-outline icon-tabler-underline">
+                      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                      <path d="M7 5v5a5 5 0 0 0 10 0v-5" />
+                      <path d="M5 19h14" />
+                    </svg>
                   </button>
                   <button
+                    onMouseDown={(e) => e.preventDefault()}
                     onClick={() => editor && editor.chain().focus().toggleStrike().run()}
                     className={`btn-format ${editor && editor.isActive('strike') ? 'is-active' : ''}`}
                     title="Strikethrough"
                   >
-                    <s>S</s>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="icon icon-tabler icons-tabler-outline icon-tabler-strikethrough">
+                      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                      <path d="M5 12l14 0" />
+                      <path d="M16 6.5a4 2 0 0 0 -4 -1.5h-1a3.5 3.5 0 0 0 0 7h2a3.5 3.5 0 0 1 0 7h-1.5a4 2 0 0 1 -4 -1.5" />
+                    </svg>
                   </button>
                 </div>
 
@@ -449,7 +555,15 @@ export function RibbonToolbar({
                   }}
                   title="Increase Font Size"
                 >
-                  <span style={{ fontSize: '15px', fontWeight: 'bold' }}>A{'\u2191'}</span>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="icon icon-tabler icons-tabler-outline icon-tabler-font-increase">
+                    <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                    {/* Letter A */}
+                    <path d="M6 18l5 -13l5 13" />
+                    <path d="M8.5 13h5" />
+                    {/* Up arrow */}
+                    <path d="M19 8l2 -2l2 2" />
+                    <path d="M21 6l0 6" />
+                  </svg>
                 </button>
 
                 <button
@@ -465,7 +579,15 @@ export function RibbonToolbar({
                   }}
                   title="Decrease Font Size"
                 >
-                  <span style={{ fontSize: '12px', fontWeight: 'bold' }}>A{'\u2193'}</span>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="icon icon-tabler icons-tabler-outline icon-tabler-font-decrease" style={{ transform: 'scale(0.72)', transformOrigin: 'center' }}>
+                    <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                    {/* Letter A */}
+                    <path d="M6 18l5 -13l5 13" />
+                    <path d="M8.5 13h5" />
+                    {/* Down arrow */}
+                    <path d="M19 10l2 2l2 -2" />
+                    <path d="M21 6l0 6" />
+                  </svg>
                 </button>
 
                 <div className="toolbar-divider" />
@@ -586,39 +708,55 @@ export function RibbonToolbar({
             <div className="ribbon-panel">
               <div className="ribbon-panel-content">
                 <button
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => editor && editor.chain().focus().updateAttributes('paragraph', { align: 'left' }).updateAttributes('heading', { align: 'left' }).run()}
-                  className={`btn-format ${editor && (editor.isActive('paragraph', { align: 'left' }) || editor.isActive('heading', { align: 'left' })) ? 'is-active' : ''}`}
+                  className={`btn-format ${editor && (editor.isActive({ align: 'left' }) || (!editor.isActive({ align: 'center' }) && !editor.isActive({ align: 'right' }) && !editor.isActive({ align: 'justify' }))) ? 'is-active' : ''}`}
                   title="Align Left"
                 >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                    <line x1="17" y1="10" x2="3" y2="10"></line>
-                    <line x1="21" y1="6" x2="3" y2="6"></line>
-                    <line x1="21" y1="14" x2="3" y2="14"></line>
-                    <line x1="17" y1="18" x2="3" y2="18"></line>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="icon icon-tabler icons-tabler-outline icon-tabler-align-left">
+                    <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                    <path d="M4 6l16 0" />
+                    <path d="M4 12l10 0" />
+                    <path d="M4 18l14 0" />
                   </svg>
                 </button>
                 <button
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => editor && editor.chain().focus().updateAttributes('paragraph', { align: 'center' }).updateAttributes('heading', { align: 'center' }).run()}
-                  className={`btn-format ${editor && (editor.isActive('paragraph', { align: 'center' }) || editor.isActive('heading', { align: 'center' })) ? 'is-active' : ''}`}
+                  className={`btn-format ${editor && editor.isActive({ align: 'center' }) ? 'is-active' : ''}`}
                   title="Align Center"
                 >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                    <line x1="18" y1="10" x2="6" y2="10"></line>
-                    <line x1="21" y1="6" x2="3" y2="6"></line>
-                    <line x1="21" y1="14" x2="3" y2="14"></line>
-                    <line x1="18" y1="18" x2="6" y2="18"></line>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="icon icon-tabler icons-tabler-outline icon-tabler-align-center">
+                    <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                    <path d="M4 6l16 0" />
+                    <path d="M8 12l8 0" />
+                    <path d="M6 18l12 0" />
                   </svg>
                 </button>
                 <button
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => editor && editor.chain().focus().updateAttributes('paragraph', { align: 'right' }).updateAttributes('heading', { align: 'right' }).run()}
-                  className={`btn-format ${editor && (editor.isActive('paragraph', { align: 'right' }) || editor.isActive('heading', { align: 'right' })) ? 'is-active' : ''}`}
+                  className={`btn-format ${editor && editor.isActive({ align: 'right' }) ? 'is-active' : ''}`}
                   title="Align Right"
                 >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                    <line x1="21" y1="10" x2="7" y2="10"></line>
-                    <line x1="21" y1="6" x2="3" y2="6"></line>
-                    <line x1="21" y1="14" x2="3" y2="14"></line>
-                    <line x1="21" y1="18" x2="7" y2="18"></line>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="icon icon-tabler icons-tabler-outline icon-tabler-align-right">
+                    <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                    <path d="M4 6l16 0" />
+                    <path d="M10 12l10 0" />
+                    <path d="M6 18l14 0" />
+                  </svg>
+                </button>
+                <button
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => editor && editor.chain().focus().updateAttributes('paragraph', { align: 'justify' }).updateAttributes('heading', { align: 'justify' }).run()}
+                  className={`btn-format ${editor && editor.isActive({ align: 'justify' }) ? 'is-active' : ''}`}
+                  title="Align Justify"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="icon icon-tabler icons-tabler-outline icon-tabler-align-justified">
+                    <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                    <path d="M4 6l16 0" />
+                    <path d="M4 12l16 0" />
+                    <path d="M4 18l12 0" />
                   </svg>
                 </button>
 
@@ -629,27 +767,30 @@ export function RibbonToolbar({
                   className={`btn-format ${editor && editor.isActive('bulletList') ? 'is-active' : ''}`}
                   title="Bullet List"
                 >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                    <line x1="9" y1="6" x2="20" y2="6"></line>
-                    <line x1="9" y1="12" x2="20" y2="12"></line>
-                    <line x1="9" y1="18" x2="20" y2="18"></line>
-                    <circle cx="4" cy="6" r="1.5"></circle>
-                    <circle cx="4" cy="12" r="1.5"></circle>
-                    <circle cx="4" cy="18" r="1.5"></circle>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="icon icon-tabler icons-tabler-outline icon-tabler-list">
+                    <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                    <path d="M10 6l10 0" />
+                    <path d="M10 12l10 0" />
+                    <path d="M10 18l10 0" />
+                    <circle cx="5" cy="6" r="1" fill="currentColor" />
+                    <circle cx="5" cy="12" r="1" fill="currentColor" />
+                    <circle cx="5" cy="18" r="1" fill="currentColor" />
                   </svg>
+
                 </button>
                 <button
                   onClick={() => editor && editor.chain().focus().toggleOrderedList().run()}
                   className={`btn-format ${editor && editor.isActive('orderedList') ? 'is-active' : ''}`}
                   title="Numbered List"
                 >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                    <line x1="10" y1="6" x2="21" y2="6"></line>
-                    <line x1="10" y1="12" x2="21" y2="12"></line>
-                    <line x1="10" y1="18" x2="21" y2="18"></line>
-                    <path d="M4 6h1v4"></path>
-                    <path d="M4 10h2"></path>
-                    <path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"></path>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1" strokeLinecap="square" strokeLinejoin="miter" className="icon icon-tabler icons-tabler-outline icon-tabler-list-numbers">
+                    <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                    <path d="M10 6l10 0" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                    <path d="M10 12l10 0" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                    <path d="M10 18l10 0" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                    <path d="M4 4h1v4M3 4h1" />
+                    <path d="M3 10h3v2H3v2h3" />
+                    <path d="M3 16h3v4H3 M3 18h3" />
                   </svg>
                 </button>
               </div>
@@ -664,10 +805,12 @@ export function RibbonToolbar({
                   className={`btn-image-import ${isPaneOpen ? 'is-active' : ''}`}
                   title="Import math equations from image via Groq"
                 >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="btn-icon">
-                    <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
-                    <circle cx="8.5" cy="8.5" r="1.5"></circle>
-                    <polyline points="21 15 16 10 5 21"></polyline>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="icon icon-tabler icons-tabler-outline icon-tabler-photo">
+                    <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                    <path d="M15 8h.01" />
+                    <path d="M3 6a3 3 0 0 1 3 -3h12a3 3 0 0 1 3 3v12a3 3 0 0 1 -3 3h-12a3 3 0 0 1 -3 -3v-12" />
+                    <path d="M3 16l5 -5c.928 -.893 2.072 -.893 3 0l5 5" />
+                    <path d="M14 14l1 -1c.928 -.893 2.072 -.893 3 0l3 3" />
                   </svg>
                   <span>Import from Image</span>
                 </button>
@@ -685,16 +828,16 @@ export function RibbonToolbar({
               <div className="ribbon-panel-content">
                 <button
                   onClick={handleAddPage}
-                  className="btn-word-icon"
+                  className="btn-format"
                   title="Add a new page at the end of the document"
                 >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                    <polyline points="14 2 14 8 20 8" />
-                    <line x1="12" y1="11" x2="12" y2="17" />
-                    <line x1="9" y1="14" x2="15" y2="14" />
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="icon icon-tabler icons-tabler-outline icon-tabler-file-plus">
+                    <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                    <path d="M14 3v4a1 1 0 0 0 1 1h4" />
+                    <path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2" />
+                    <path d="M12 11l0 6" />
+                    <path d="M9 14l6 0" />
                   </svg>
-                  <span>Add Page</span>
                 </button>
               </div>
               <div className="ribbon-panel-label">Pages</div>
@@ -709,18 +852,19 @@ export function RibbonToolbar({
                       setIsShapesMenuOpen(false)
                       setIsImageMenuOpen(prev => !prev)
                     }}
-                    className="btn-word-icon"
+                    className="btn-format"
                     title="Insert image"
                   >
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                      <rect x="3" y="3" width="18" height="18" rx="2" />
-                      <circle cx="8.5" cy="8.5" r="1.5" />
-                      <polyline points="21 15 16 10 5 21" />
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="icon icon-tabler icons-tabler-outline icon-tabler-photo">
+                      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                      <path d="M15 8h.01" />
+                      <path d="M3 6a3 3 0 0 1 3 -3h12a3 3 0 0 1 3 3v12a3 3 0 0 1 -3 3h-12a3 3 0 0 1 -3 -3v-12" />
+                      <path d="M3 16l5 -5c.928 -.893 2.072 -.893 3 0l5 5" />
+                      <path d="M14 14l1 -1c.928 -.893 2.072 -.893 3 0l3 3" />
                     </svg>
-                    <span>Pictures</span>
                   </button>
                   {isImageMenuOpen && (
-                    <div className="dropdown-popover-animate" style={{ position: 'absolute', top: '56px', left: 0, background: '#fff', border: '1px solid #d1d5db', borderRadius: '4px', boxShadow: '0 8px 18px rgba(0,0,0,0.12)', minWidth: '180px', zIndex: 9999, padding: '4px', display: 'flex', flexDirection: 'column' }}>
+                    <div className="dropdown-popover-animate" style={{ position: 'absolute', top: '36px', left: 0, background: '#fff', border: '1px solid #d1d5db', borderRadius: '4px', boxShadow: '0 8px 18px rgba(0,0,0,0.12)', minWidth: '180px', zIndex: 9999, padding: '4px', display: 'flex', flexDirection: 'column' }}>
                       <button
                         className="dropdown-item-btn"
                         onClick={() => {
@@ -728,7 +872,11 @@ export function RibbonToolbar({
                           imageInsertInputRef.current?.click()
                         }}
                       >
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ pointerEvents: 'none' }}><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /></svg>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="icon icon-tabler icons-tabler-outline icon-tabler-file" style={{ pointerEvents: 'none' }}>
+                          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                          <path d="M14 3v4a1 1 0 0 0 1 1h4" />
+                          <path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2" />
+                        </svg>
                         <span style={{ pointerEvents: 'none' }}>From File...</span>
                       </button>
                       <button
@@ -738,7 +886,15 @@ export function RibbonToolbar({
                           await insertImageFromClipboard()
                         }}
                       >
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ pointerEvents: 'none' }}><path d="M16 4H8a2 2 0 0 0-2 2v12" /><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M12 13h4" /><path d="M12 16h6" /></svg>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="icon icon-tabler icons-tabler-outline icon-tabler-clipboard-list" style={{ pointerEvents: 'none' }}>
+                          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                          <path d="M9 5h-2a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-12a2 2 0 0 0 -2 -2h-2" />
+                          <path d="M9 5a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2" />
+                          <path d="M9 12l.01 0" />
+                          <path d="M13 12l2 0" />
+                          <path d="M9 16l.01 0" />
+                          <path d="M13 16l2 0" />
+                        </svg>
                         <span style={{ pointerEvents: 'none' }}>From Clipboard</span>
                       </button>
                     </div>
@@ -765,18 +921,19 @@ export function RibbonToolbar({
                       setIsImageMenuOpen(false)
                       setIsShapesMenuOpen(prev => !prev)
                     }}
-                    className={`btn-word-icon ${drawMode ? 'is-active' : ''}`}
+                    className={`btn-format ${drawMode ? 'is-active' : ''}`}
                     title="Draw shapes on the canvas"
                   >
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                      <rect x="3" y="10" width="8" height="8" />
-                      <circle cx="17" cy="7" r="4" />
-                      <polyline points="3 3 10 3 6.5 9" />
+                    <svg xmlns="http://w3.org/2000/svg" class="icon icon-tabler icon-tabler-shapes" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                      <path d="M12 4l4 7h-8z" />
+                      <circle cx="6.5" cy="16.5" r="3.5" />
+                      <rect x="14" y="13" width="7" height="7" rx="1" />
                     </svg>
-                    <span>Shapes</span>
+
                   </button>
                   {isShapesMenuOpen && (
-                    <div className="dropdown-popover-animate" style={{ position: 'absolute', top: '56px', left: 0, background: '#fff', border: '1px solid #d1d5db', borderRadius: '6px', boxShadow: '0 10px 22px rgba(0,0,0,0.12)', width: '240px', zIndex: 9999, padding: '12px', display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0,1fr))', gap: '8px' }}>
+                    <div className="dropdown-popover-animate" style={{ position: 'absolute', top: '36px', left: 0, background: '#fff', border: '1px solid #d1d5db', borderRadius: '6px', boxShadow: '0 10px 22px rgba(0,0,0,0.12)', width: '240px', zIndex: 9999, padding: '12px', display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0,1fr))', gap: '8px' }}>
                       {['rectangle', 'circle', 'triangle', 'line'].map(shapeType => (
                         <button
                           key={shapeType}
@@ -787,11 +944,31 @@ export function RibbonToolbar({
                             setIsShapesMenuOpen(false)
                           }}
                         >
-                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ width: '28px', height: '28px', pointerEvents: 'none' }}>
-                            {shapeType === 'rectangle' && <rect x="3" y="5" width="18" height="14" rx="2" />}
-                            {shapeType === 'circle' && <circle cx="12" cy="12" r="9" />}
-                            {shapeType === 'triangle' && <polygon points="12,3 3,21 21,21" />}
-                            {shapeType === 'line' && <line x1="4" y1="20" x2="20" y2="4" />}
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ width: '28px', height: '28px', pointerEvents: 'none' }} className={`icon icon-tabler icons-tabler-outline icon-tabler-${shapeType}`}>
+                            {shapeType === 'rectangle' && (
+                              <>
+                                <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                                <path d="M3 7a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-10" />
+                              </>
+                            )}
+                            {shapeType === 'circle' && (
+                              <>
+                                <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                                <path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" />
+                              </>
+                            )}
+                            {shapeType === 'triangle' && (
+                              <>
+                                <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                                <path d="M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0" />
+                              </>
+                            )}
+                            {shapeType === 'line' && (
+                              <>
+                                <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                                <path d="M4 19l16 -14" />
+                              </>
+                            )}
                           </svg>
                         </button>
                       ))}
@@ -807,16 +984,16 @@ export function RibbonToolbar({
               <div className="ribbon-panel-content">
                 <button
                   onClick={() => insertTextBox()}
-                  className="btn-word-icon"
+                  className="btn-format"
                   title="Insert a floating text box on the canvas"
                 >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                    <rect x="3" y="3" width="18" height="18" rx="2" />
-                    <line x1="8" y1="8" x2="16" y2="8" />
-                    <line x1="8" y1="12" x2="14" y2="12" />
-                    <line x1="8" y1="16" x2="12" y2="16" />
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="icon icon-tabler icons-tabler-outline icon-tabler-text-box">
+                    <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                    <path d="M3 5a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2z" />
+                    <path d="M7 16l10 0" />
+                    <path d="M7 13l10 0" />
+                    <path d="M7 10l6 0" />
                   </svg>
-                  <span>Text Box</span>
                 </button>
               </div>
               <div className="ribbon-panel-label">Text Boxes</div>
@@ -832,7 +1009,7 @@ export function RibbonToolbar({
                     className="btn-quill-template"
                     title={`Insert ${tmpl.label}`}
                   >
-                    <span className="tmpl-icon">{tmpl.icon}</span>
+                    {tmpl.icon}
                   </button>
                 ))}
               </div>

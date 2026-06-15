@@ -78,30 +78,8 @@ function DocumentEditor({
           onContextMenu(e, editor);
         }
       }}
-      onMouseDown={() => {
-        if (editor) {
-          editor.commands.focus();
-        }
-      }}
-      onClick={() => {
-        if (editor) {
-          editor.commands.focus();
-        }
-      }}
     >
-      <EditorContent
-        editor={editor}
-        onMouseDown={() => {
-          if (editor) {
-            editor.commands.focus();
-          }
-        }}
-        onClick={() => {
-          if (editor) {
-            editor.commands.focus();
-          }
-        }}
-      />
+      <EditorContent editor={editor} />
     </div>
   );
 }
