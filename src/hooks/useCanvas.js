@@ -37,6 +37,24 @@ export function useCanvas({
   const [activeShapeId, setActiveShapeId] = useState(null)
   const [activeImageId, setActiveImageId] = useState(null)
   const [activeTextBoxId, setActiveTextBoxId] = useState(null)
+  const [selectedIds, _setSelectedIds] = useState([])
+  const selectedIdsRef = useRef(selectedIds)
+  const setSelectedIds = (newSelected) => {
+    const value = typeof newSelected === 'function' ? newSelected(selectedIdsRef.current) : newSelected;
+    selectedIdsRef.current = value;
+    _setSelectedIds(value);
+  }
+
+  useEffect(() => {
+    const activeShape = selectedIds.find(id => id.startsWith('shape-')) || null
+    const activeImage = selectedIds.find(id => id.startsWith('img-')) || null
+    const activeTextBox = selectedIds.find(id => id.startsWith('textbox-')) || null
+    
+    setActiveShapeId(activeShape)
+    setActiveImageId(activeImage)
+    setActiveTextBoxId(activeTextBox)
+  }, [selectedIds])
+
   const [drawMode, setDrawMode] = useState(null)
   const [cropState, setCropState] = useState(null)
 
@@ -62,6 +80,7 @@ export function useCanvas({
   const canvasRedoHistoryRef = useRef([])
 
   const clearCanvasSelection = useCallback(() => {
+    setSelectedIds([])
     setActiveShapeId(null)
     setActiveImageId(null)
     setActiveTextBoxId(null)
@@ -566,50 +585,158 @@ export function useCanvas({
     setActiveTextBoxId(textBoxId)
   }
 
-  const handleTextBoxMouseDown = (e, textBox) => {
+  const startDragging = useCallback((e, clickedId, mode = 'move', handle = null) => {
     if (drawMode) return
     e.stopPropagation()
-    setActiveTextBoxId(textBox.id)
-    setActiveShapeId(null)
-    setActiveImageId(null)
     blurAllEditors()
-    pushCanvasHistory()
-    dragShapeRef.current = {
-      targetType: 'textbox',
-      mode: 'move',
-      textBoxId: textBox.id,
-      startClientX: e.clientX,
-      startClientY: e.clientY,
-      startX: textBox.x,
-      startY: textBox.y,
+
+    const isShiftOrCtrl = e.shiftKey || e.ctrlKey;
+    let currentSelected = selectedIdsRef.current;
+    if (isShiftOrCtrl) {
+      if (selectedIdsRef.current.includes(clickedId)) {
+        currentSelected = selectedIdsRef.current.filter(id => id !== clickedId);
+        setSelectedIds(currentSelected);
+      } else {
+        currentSelected = [...selectedIdsRef.current, clickedId];
+        setSelectedIds(currentSelected);
+      }
+    } else {
+      if (!selectedIdsRef.current.includes(clickedId)) {
+        currentSelected = [clickedId];
+        setSelectedIds(currentSelected);
+      }
     }
+
+    if (mode === 'move') {
+      pushCanvasHistory()
+      const activeSelectedIds = currentSelected.includes(clickedId) ? currentSelected : [clickedId];
+      dragShapeRef.current = {
+        mode: 'move',
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        draggedItems: activeSelectedIds.map(id => {
+          let item = shapesRef.current.find(s => s.id === id) || 
+                     textBoxesRef.current.find(tb => tb.id === id) || 
+                     insertedImagesRef.current.find(img => img.id === id);
+          return {
+            id,
+            startX: item ? item.x : 0,
+            startY: item ? item.y : 0,
+            type: id.startsWith('shape-') ? 'shape' : (id.startsWith('textbox-') ? 'textbox' : 'image')
+          }
+        })
+      }
+    } else if (mode === 'resize') {
+      pushCanvasHistory()
+      let item = shapesRef.current.find(s => s.id === clickedId) || 
+                 textBoxesRef.current.find(tb => tb.id === clickedId) || 
+                 insertedImagesRef.current.find(img => img.id === clickedId);
+      if (!item) return
+      
+      dragShapeRef.current = {
+        targetType: clickedId.startsWith('shape-') ? 'shape' : (clickedId.startsWith('textbox-') ? 'textbox' : 'image'),
+        mode: 'resize',
+        handle,
+        shapeId: clickedId,
+        textBoxId: clickedId,
+        imageId: clickedId,
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        startX: item.x,
+        startY: item.y,
+        startW: item.w,
+        startH: item.h
+      }
+    }
+  }, [drawMode])
+
+  const alignElements = useCallback((alignmentType) => {
+    if (selectedIdsRef.current.length < 2) return;
+    pushCanvasHistory();
+    
+    const anchorId = selectedIdsRef.current[0];
+    const anchorItem = shapesRef.current.find(s => s.id === anchorId) || 
+                       textBoxesRef.current.find(tb => tb.id === anchorId) || 
+                       insertedImagesRef.current.find(img => img.id === anchorId);
+    if (!anchorItem) return;
+    
+    const getElementRect = (item) => {
+      if (item.id.startsWith('shape-')) {
+        return getShapeRect(item);
+      }
+      return { x: item.x, y: item.y, w: item.w, h: item.h };
+    }
+    
+    const anchorRect = getElementRect(anchorItem);
+    
+    const shapeUpdates = {};
+    const textboxUpdates = {};
+    const imageUpdates = {};
+    
+    selectedIdsRef.current.forEach(id => {
+      if (id === anchorId) return; // skip anchor
+      
+      const item = shapesRef.current.find(s => s.id === id) || 
+                   textBoxesRef.current.find(tb => tb.id === id) || 
+                   insertedImagesRef.current.find(img => img.id === id);
+      if (!item) return;
+      
+      const itemRect = getElementRect(item);
+      let dx = 0;
+      let dy = 0;
+      
+      if (alignmentType === 'left') {
+        dx = anchorRect.x - itemRect.x;
+      } else if (alignmentType === 'right') {
+        dx = (anchorRect.x + anchorRect.w) - (itemRect.x + itemRect.w);
+      } else if (alignmentType === 'center') {
+        dx = (anchorRect.x + anchorRect.w / 2) - (itemRect.x + itemRect.w / 2);
+      } else if (alignmentType === 'top') {
+        dy = anchorRect.y - itemRect.y;
+      } else if (alignmentType === 'bottom') {
+        dy = (anchorRect.y + anchorRect.h) - (itemRect.y + itemRect.h);
+      } else if (alignmentType === 'middle') {
+        dy = (anchorRect.y + anchorRect.h / 2) - (itemRect.y + itemRect.h / 2);
+      }
+      
+      if (id.startsWith('shape-')) {
+        shapeUpdates[id] = { x: item.x + dx, y: item.y + dy };
+      } else if (id.startsWith('textbox-')) {
+        textboxUpdates[id] = { x: item.x + dx, y: item.y + dy };
+      } else if (id.startsWith('img-')) {
+        imageUpdates[id] = { x: item.x + dx, y: item.y + dy };
+      }
+    });
+    
+    if (Object.keys(shapeUpdates).length > 0) {
+      setShapes(prev => prev.map(s => shapeUpdates[s.id] ? { ...s, ...shapeUpdates[s.id] } : s));
+    }
+    if (Object.keys(textboxUpdates).length > 0) {
+      setTextBoxes(prev => prev.map(tb => textboxUpdates[tb.id] ? { ...tb, ...textboxUpdates[tb.id] } : tb));
+    }
+    if (Object.keys(imageUpdates).length > 0) {
+      setInsertedImages(prev => prev.map(img => imageUpdates[img.id] ? { ...img, ...imageUpdates[img.id] } : img));
+    }
+  }, [])
+
+  const handleTextBoxMouseDown = (e, textBox) => {
+    startDragging(e, textBox.id, 'move')
   }
 
   const handleTextBoxContextMenu = (e, textBox) => {
     e.preventDefault()
     e.stopPropagation()
-    setActiveTextBoxId(textBox.id)
-    setActiveShapeId(null)
-    setActiveImageId(null)
+    let currentSelect = selectedIdsRef.current
+    if (!selectedIdsRef.current.includes(textBox.id)) {
+      currentSelect = [textBox.id]
+      setSelectedIds(currentSelect)
+    }
     blurAllEditors()
-    setContextMenu({ open: true, x: e.clientX, y: e.clientY, targetId: textBox.id, type: 'textbox' })
+    setContextMenu({ open: true, x: e.clientX, y: e.clientY, targetId: textBox.id, type: currentSelect.length >= 2 ? 'multi' : 'textbox' })
   }
 
   const handleTextBoxResizeHandleMouseDown = (e, textBox, handle) => {
-    e.stopPropagation()
-    blurAllEditors()
-    dragShapeRef.current = {
-      targetType: 'textbox',
-      mode: 'resize',
-      handle,
-      textBoxId: textBox.id,
-      startClientX: e.clientX,
-      startClientY: e.clientY,
-      startX: textBox.x,
-      startY: textBox.y,
-      startW: textBox.w,
-      startH: textBox.h,
-    }
+    startDragging(e, textBox.id, 'resize', handle)
   }
 
   const updateTextBoxContent = (textBoxId, content) => {
@@ -649,8 +776,10 @@ export function useCanvas({
 
   const onCanvasMouseDown = (e) => {
     setShapeContextMenu({ open: false, x: 0, y: 0, targetId: null, targetType: null })
+    setSelectedIds([])
     setActiveShapeId(null)
     setActiveImageId(null)
+    setActiveTextBoxId(null)
     if (!drawMode || e.button !== 0) return
     e.preventDefault()
     const rect = e.currentTarget.getBoundingClientRect()
@@ -663,8 +792,10 @@ export function useCanvas({
   }
 
   const onCanvasClick = () => {
+    setSelectedIds([])
     setActiveShapeId(null)
     setActiveImageId(null)
+    setActiveTextBoxId(null)
     if (editor && !drawMode) {
       editor.commands.focus()
     }
@@ -673,12 +804,7 @@ export function useCanvas({
   const handleImageMouseDown = (e, img) => {
     const isCropping = cropState && cropState.imageId === img.id
     if (drawMode || isCropping) return
-    e.stopPropagation()
-    setActiveImageId(img.id)
-    setActiveShapeId(null)
-    blurAllEditors()
-    pushCanvasHistory()
-    dragShapeRef.current = { targetType: 'image', mode: 'move', imageId: img.id, startClientX: e.clientX, startClientY: e.clientY, startX: img.x, startY: img.y }
+    startDragging(e, img.id, 'move')
   }
 
   const handleImageContextMenu = (e, img) => {
@@ -686,65 +812,38 @@ export function useCanvas({
     if (isCropping) return
     e.preventDefault()
     e.stopPropagation()
-    setActiveImageId(img.id)
-    setActiveShapeId(null)
+    let currentSelect = selectedIdsRef.current
+    if (!selectedIdsRef.current.includes(img.id)) {
+      currentSelect = [img.id]
+      setSelectedIds(currentSelect)
+    }
     blurAllEditors()
-    setContextMenu({ open: true, x: e.clientX, y: e.clientY, targetId: img.id, type: 'image' })
+    setContextMenu({ open: true, x: e.clientX, y: e.clientY, targetId: img.id, type: currentSelect.length >= 2 ? 'multi' : 'image' })
   }
 
   const handleShapeMouseDown = (e, shape) => {
     if (drawMode) return
-    e.stopPropagation()
-    setActiveShapeId(shape.id)
-    setActiveImageId(null)
-    blurAllEditors()
-    pushCanvasHistory()
-    dragShapeRef.current = { targetType: 'shape', mode: 'move', shapeId: shape.id, startClientX: e.clientX, startClientY: e.clientY, startX: shape.x, startY: shape.y }
+    startDragging(e, shape.id, 'move')
   }
 
   const handleShapeContextMenu = (e, shape) => {
     e.preventDefault()
     e.stopPropagation()
-    setActiveShapeId(shape.id)
-    setActiveImageId(null)
+    let currentSelect = selectedIdsRef.current
+    if (!selectedIdsRef.current.includes(shape.id)) {
+      currentSelect = [shape.id]
+      setSelectedIds(currentSelect)
+    }
     blurAllEditors()
-    setContextMenu({ open: true, x: e.clientX, y: e.clientY, targetId: shape.id, type: 'shape' })
+    setContextMenu({ open: true, x: e.clientX, y: e.clientY, targetId: shape.id, type: currentSelect.length >= 2 ? 'multi' : 'shape' })
   }
 
   const handleResizeHandleMouseDown = (e, img, handle) => {
-    e.stopPropagation()
-    blurAllEditors()
-    pushCanvasHistory()
-    dragShapeRef.current = {
-      targetType: 'image',
-      mode: 'resize',
-      handle,
-      imageId: img.id,
-      startClientX: e.clientX,
-      startClientY: e.clientY,
-      startX: img.x,
-      startY: img.y,
-      startW: img.w,
-      startH: img.h,
-    }
+    startDragging(e, img.id, 'resize', handle)
   }
 
   const handleShapeResizeHandleMouseDown = (e, shape, handle) => {
-    e.stopPropagation()
-    blurAllEditors()
-    const r = getShapeRect(shape)
-    dragShapeRef.current = {
-      targetType: 'shape',
-      mode: 'resize',
-      handle,
-      shapeId: shape.id,
-      startClientX: e.clientX,
-      startClientY: e.clientY,
-      startX: shape.x,
-      startY: shape.y,
-      startW: shape.w,
-      startH: shape.h,
-    }
+    startDragging(e, shape.id, 'resize', handle)
   }
 
   const handleCropHandleMouseDown = (e, img, handle) => {
@@ -777,70 +876,34 @@ export function useCanvas({
       const cmdOrCtrl = e.metaKey || e.ctrlKey;
 
       if ((e.key === 'Delete' || e.key === 'Backspace') && !cmdOrCtrl) {
-        if (activeImageId) {
+        const ids = selectedIdsRef.current
+        if (ids.length > 0) {
           e.preventDefault();
           pushCanvasHistory()
-          setInsertedImages(prev => prev.filter(img => img.id !== activeImageId));
-          setActiveImageId(null);
-          return;
-        }
-        if (activeShapeId) {
-          e.preventDefault();
-          pushCanvasHistory()
-          setShapes(prev => prev.filter(s => s.id !== activeShapeId));
-          setActiveShapeId(null);
-          return;
-        }
-        if (activeTextBoxId) {
-          e.preventDefault();
-          pushCanvasHistory()
-          setTextBoxes(prev => prev.filter(tb => tb.id !== activeTextBoxId));
-          setActiveTextBoxId(null);
+          setShapes(prev => prev.filter(s => !ids.includes(s.id)))
+          setInsertedImages(prev => prev.filter(img => !ids.includes(img.id)))
+          setTextBoxes(prev => prev.filter(tb => !ids.includes(tb.id)))
+          setSelectedIds([])
+          setActiveShapeId(null)
+          setActiveImageId(null)
+          setActiveTextBoxId(null)
           return;
         }
       }
 
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key) && !cmdOrCtrl) {
-        if (activeShapeId) {
+        const ids = selectedIdsRef.current
+        if (ids.length > 0) {
           e.preventDefault();
           pushCanvasHistory();
-          setShapes(prev => prev.map(s => {
-            if (s.id !== activeShapeId) return s;
-            let dx = 0, dy = 0;
-            if (e.key === 'ArrowUp') dy = -2;
-            else if (e.key === 'ArrowDown') dy = 2;
-            else if (e.key === 'ArrowLeft') dx = -2;
-            else if (e.key === 'ArrowRight') dx = 2;
-            return { ...s, x: s.x + dx, y: s.y + dy };
-          }));
-          return;
-        }
-        if (activeTextBoxId) {
-          e.preventDefault();
-          pushCanvasHistory();
-          setTextBoxes(prev => prev.map(tb => {
-            if (tb.id !== activeTextBoxId) return tb;
-            let dx = 0, dy = 0;
-            if (e.key === 'ArrowUp') dy = -2;
-            else if (e.key === 'ArrowDown') dy = 2;
-            else if (e.key === 'ArrowLeft') dx = -2;
-            else if (e.key === 'ArrowRight') dx = 2;
-            return { ...tb, x: tb.x + dx, y: tb.y + dy };
-          }));
-          return;
-        }
-        if (activeImageId) {
-          e.preventDefault();
-          pushCanvasHistory();
-          setInsertedImages(prev => prev.map(img => {
-            if (img.id !== activeImageId) return img;
-            let dx = 0, dy = 0;
-            if (e.key === 'ArrowUp') dy = -2;
-            else if (e.key === 'ArrowDown') dy = 2;
-            else if (e.key === 'ArrowLeft') dx = -2;
-            else if (e.key === 'ArrowRight') dx = 2;
-            return { ...img, x: img.x + dx, y: img.y + dy };
-          }));
+          let dx = 0, dy = 0;
+          if (e.key === 'ArrowUp') dy = -2;
+          else if (e.key === 'ArrowDown') dy = 2;
+          else if (e.key === 'ArrowLeft') dx = -2;
+          else if (e.key === 'ArrowRight') dx = 2;
+          setShapes(prev => prev.map(s => ids.includes(s.id) ? { ...s, x: s.x + dx, y: s.y + dy } : s))
+          setTextBoxes(prev => prev.map(tb => ids.includes(tb.id) ? { ...tb, x: tb.x + dx, y: tb.y + dy } : tb))
+          setInsertedImages(prev => prev.map(img => ids.includes(img.id) ? { ...img, x: img.x + dx, y: img.y + dy } : img))
           return;
         }
       }
@@ -883,14 +946,14 @@ export function useCanvas({
               const newShape = { ...parsed.data, id: `shape-${Date.now()}`, x: parsed.data.x + 20, y: parsed.data.y + 20 };
               pushCanvasHistory()
               setShapes(prev => [...prev, newShape]);
-              setActiveShapeId(newShape.id);
+              setSelectedIds([newShape.id]);
               return;
             } else if (parsed.type === 'image-copy') {
               e.preventDefault();
               const newImg = { ...parsed.data, id: `img-${Date.now()}`, x: parsed.data.x + 20, y: parsed.data.y + 20 };
               pushCanvasHistory()
               setInsertedImages(prev => [...prev, newImg]);
-              setActiveImageId(newImg.id);
+              setSelectedIds([newImg.id]);
               return;
             }
           }
@@ -993,6 +1056,31 @@ export function useCanvas({
         }
       }
 
+      if (st.mode === 'move' && st.draggedItems) {
+        const shapeUpdates = {}
+        const textboxUpdates = {}
+        const imageUpdates = {}
+        st.draggedItems.forEach(item => {
+          if (item.type === 'shape') {
+            shapeUpdates[item.id] = { x: item.startX + dx, y: item.startY + dy }
+          } else if (item.type === 'textbox') {
+            textboxUpdates[item.id] = { x: item.startX + dx, y: item.startY + dy }
+          } else if (item.type === 'image') {
+            imageUpdates[item.id] = { x: item.startX + dx, y: item.startY + dy }
+          }
+        })
+        if (Object.keys(shapeUpdates).length > 0) {
+          setShapes(prev => prev.map(s => shapeUpdates[s.id] ? { ...s, ...shapeUpdates[s.id] } : s))
+        }
+        if (Object.keys(textboxUpdates).length > 0) {
+          setTextBoxes(prev => prev.map(tb => textboxUpdates[tb.id] ? { ...tb, ...textboxUpdates[tb.id] } : tb))
+        }
+        if (Object.keys(imageUpdates).length > 0) {
+          setInsertedImages(prev => prev.map(img => imageUpdates[img.id] ? { ...img, ...imageUpdates[img.id] } : img))
+        }
+        return
+      }
+
       if (st.targetType === 'shape') {
         setShapes(prev => prev.map(s => {
           if (s.id !== st.shapeId) return s
@@ -1071,6 +1159,8 @@ export function useCanvas({
     setActiveImageId,
     activeTextBoxId,
     setActiveTextBoxId,
+    selectedIds,
+    setSelectedIds,
     drawMode,
     setDrawMode,
     cropState,
@@ -1128,6 +1218,8 @@ export function useCanvas({
     handleShapeResizeHandleMouseDown,
     handleCropHandleMouseDown,
     imageInsertInputRef,
-    clearCanvasHistory
+    clearCanvasHistory,
+    alignElements,
+    startDragging
   }
 }

@@ -151,12 +151,15 @@ export function RibbonToolbar({
   setCurrentFontFamily,
   currentFontSize,
   setCurrentFontSize,
+  selectedIds,
+  alignElements,
 }) {
   const [activeRibbonTab, setActiveRibbonTab] = useState('home')
   const [isImageMenuOpen, setIsImageMenuOpen] = useState(false)
   const [isShapesMenuOpen, setIsShapesMenuOpen] = useState(false)
   const [isFontSizeDropdownOpen, setIsFontSizeDropdownOpen] = useState(false)
   const [fontSizeInputValue, setFontSizeInputValue] = useState(null)
+  const [isAlignDropdownOpen, setIsAlignDropdownOpen] = useState(false)
 
   // Color picker popover coordinates and active state
   const [activeColorPicker, setActiveColorPicker] = useState(null) // 'text' | 'highlight' | null
@@ -169,6 +172,7 @@ export function RibbonToolbar({
       setIsImageMenuOpen(false)
       setIsShapesMenuOpen(false)
       setIsFontSizeDropdownOpen(false)
+      setIsAlignDropdownOpen(false)
     }
     window.addEventListener('click', handleGlobalClick)
     return () => window.removeEventListener('click', handleGlobalClick)
@@ -797,7 +801,106 @@ export function RibbonToolbar({
               <div className="ribbon-panel-label">Paragraph</div>
             </div>
 
-            {/* Panel 4: AI Tools */}
+            {/* Panel 4: Align */}
+            <div className="ribbon-panel">
+              <div className="ribbon-panel-content">
+                <div style={{ position: 'relative' }} onClick={(e) => e.stopPropagation()}>
+                  <button
+                    onClick={() => setIsAlignDropdownOpen(prev => !prev)}
+                    className="btn-format"
+                    disabled={selectedIds.length < 2}
+                    title="Align selected elements"
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                      <path d="M12 4l0 5" />
+                      <path d="M12 15l0 5" />
+                      <path d="M6 11a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v2a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2l0 -2" />
+                    </svg>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ width: '10px', height: '10px', marginLeft: '2px' }}>
+                      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                      <path d="M6 9l6 6l6 -6" />
+                    </svg>
+                  </button>
+                  {isAlignDropdownOpen && (
+                    <div className="dropdown-popover-animate" style={{ position: 'absolute', top: '36px', left: 0, background: '#fff', border: '1px solid #d1d5db', borderRadius: '4px', boxShadow: '0 8px 18px rgba(0,0,0,0.12)', minWidth: '140px', zIndex: 9999, padding: '4px', display: 'flex', flexDirection: 'column' }}>
+                      <button
+                        className="dropdown-item-btn"
+                        onClick={() => { alignElements('left'); setIsAlignDropdownOpen(false) }}
+                      >
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ pointerEvents: 'none' }}>
+                          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                          <path d="M4 4l0 16" />
+                          <path d="M8 11a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v2a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2l0 -2" />
+                        </svg>
+                        <span style={{ pointerEvents: 'none' }}>Align Left</span>
+                      </button>
+                      <button
+                        className="dropdown-item-btn"
+                        onClick={() => { alignElements('center'); setIsAlignDropdownOpen(false) }}
+                      >
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ pointerEvents: 'none' }}>
+                          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                          <path d="M12 4l0 5" />
+                          <path d="M12 15l0 5" />
+                          <path d="M6 11a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v2a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2l0 -2" />
+                        </svg>
+                        <span style={{ pointerEvents: 'none' }}>Align Center</span>
+                      </button>
+                      <button
+                        className="dropdown-item-btn"
+                        onClick={() => { alignElements('right'); setIsAlignDropdownOpen(false) }}
+                      >
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ pointerEvents: 'none' }}>
+                          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                          <path d="M20 4l0 16" />
+                          <path d="M4 11a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v2a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2l0 -2" />
+                        </svg>
+                        <span style={{ pointerEvents: 'none' }}>Align Right</span>
+                      </button>
+                      <div className="ctx-separator" />
+                      <button
+                        className="dropdown-item-btn"
+                        onClick={() => { alignElements('top'); setIsAlignDropdownOpen(false) }}
+                      >
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ pointerEvents: 'none' }}>
+                          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                          <path d="M4 4l16 0" />
+                          <path d="M9 10a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2l0 -8" />
+                        </svg>
+                        <span style={{ pointerEvents: 'none' }}>Align Top</span>
+                      </button>
+                      <button
+                        className="dropdown-item-btn"
+                        onClick={() => { alignElements('middle'); setIsAlignDropdownOpen(false) }}
+                      >
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ pointerEvents: 'none' }}>
+                          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                          <path d="M4 12l5 0" />
+                          <path d="M15 12l5 0" />
+                          <path d="M9 8a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2l0 -8" />
+                        </svg>
+                        <span style={{ pointerEvents: 'none' }}>Align Middle</span>
+                      </button>
+                      <button
+                        className="dropdown-item-btn"
+                        onClick={() => { alignElements('bottom'); setIsAlignDropdownOpen(false) }}
+                      >
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ pointerEvents: 'none' }}>
+                          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                          <path d="M4 20l16 0" />
+                          <path d="M9 6a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2l0 -8" />
+                        </svg>
+                        <span style={{ pointerEvents: 'none' }}>Align Bottom</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className="ribbon-panel-label">Align</div>
+            </div>
+
+            {/* Panel 5: AI Tools */}
             <div className="ribbon-panel">
               <div className="ribbon-panel-content">
                 <button

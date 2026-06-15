@@ -115,6 +115,56 @@ const Icons = {
       <path d="M5 5a9 9 0 0 0 13 0l-13 13a9 9 0 0 0 0 -13z" />
     </svg>
   ),
+  AlignLeft: (
+    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M4 4l0 16" />
+      <path d="M8 11a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v2a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2l0 -2" />
+    </svg>
+  ),
+  AlignCenter: (
+    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 4l0 5" />
+      <path d="M12 15l0 5" />
+      <path d="M6 11a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v2a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2l0 -2" />
+    </svg>
+  ),
+  AlignRight: (
+    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M20 4l0 16" />
+      <path d="M4 11a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v2a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2l0 -2" />
+    </svg>
+  ),
+  AlignTop: (
+    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M4 4l16 0" />
+      <path d="M9 10a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2l0 -8" />
+    </svg>
+  ),
+  AlignMiddle: (
+    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M4 12l5 0" />
+      <path d="M15 12l5 0" />
+      <path d="M9 8a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2l0 -8" />
+    </svg>
+  ),
+  AlignBottom: (
+    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M4 20l16 0" />
+      <path d="M9 6a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2l0 -8" />
+    </svg>
+  ),
+  CaretRight: (
+    <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M9 6l6 6l-6 6" />
+    </svg>
+  ),
 }
 
 function ContextMenuItem({ icon, label, shortcut, onClick, className = '', active = false }) {
@@ -154,7 +204,11 @@ export function ContextMenu({
   handleCopyForCanva,
   handleSelectAll,
   closeCtx,
+  selectedIds,
+  alignElements,
 }) {
+  const [isAlignSubmenuOpen, setIsAlignSubmenuOpen] = React.useState(false)
+
   if (!contextMenu.open) return null
 
   const renderEditorMenu = () => {
@@ -290,6 +344,45 @@ export function ContextMenu({
     )
   }
 
+  const renderMultiMenu = () => {
+    return (
+      <>
+        <div
+          className="ctx-item ctx-submenu-parent"
+          onMouseEnter={() => setIsAlignSubmenuOpen(true)}
+          onMouseLeave={() => setIsAlignSubmenuOpen(false)}
+          onClick={() => setIsAlignSubmenuOpen(!isAlignSubmenuOpen)}
+        >
+          <span className="ctx-icon">{Icons.AlignCenter}</span>
+          <span className="ctx-label">Align</span>
+          <span className="ctx-caret">{Icons.CaretRight}</span>
+          {isAlignSubmenuOpen && (
+            <div className="ctx-submenu">
+              <ContextMenuItem icon={Icons.AlignLeft} label="Align Left" onClick={() => { alignElements('left'); closeCtx() }} />
+              <ContextMenuItem icon={Icons.AlignCenter} label="Align Center" onClick={() => { alignElements('center'); closeCtx() }} />
+              <ContextMenuItem icon={Icons.AlignRight} label="Align Right" onClick={() => { alignElements('right'); closeCtx() }} />
+              <div className="ctx-separator" />
+              <ContextMenuItem icon={Icons.AlignTop} label="Align Top" onClick={() => { alignElements('top'); closeCtx() }} />
+              <ContextMenuItem icon={Icons.AlignMiddle} label="Align Middle" onClick={() => { alignElements('middle'); closeCtx() }} />
+              <ContextMenuItem icon={Icons.AlignBottom} label="Align Bottom" onClick={() => { alignElements('bottom'); closeCtx() }} />
+            </div>
+          )}
+        </div>
+        <div className="ctx-separator" />
+        <ContextMenuItem icon={Icons.Delete} label="Delete Selected" className="ctx-danger" onClick={() => {
+          pushCanvasHistory()
+          setShapes(prev => prev.filter(s => !selectedIds.includes(s.id)))
+          setInsertedImages(prev => prev.filter(img => !selectedIds.includes(img.id)))
+          setTextBoxes(prev => prev.filter(tb => !selectedIds.includes(tb.id)))
+          setActiveShapeId(null)
+          setActiveImageId(null)
+          setActiveTextBoxId(null)
+          closeCtx()
+        }} />
+      </>
+    )
+  }
+
   return (
     <div
       className="ctx-menu"
@@ -301,6 +394,7 @@ export function ContextMenu({
       {contextMenu.type === 'shape' && renderShapeMenu()}
       {contextMenu.type === 'image' && renderImageMenu()}
       {contextMenu.type === 'textbox' && renderTextBoxMenu()}
+      {contextMenu.type === 'multi' && renderMultiMenu()}
     </div>
   )
 }

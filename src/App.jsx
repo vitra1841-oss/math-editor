@@ -167,6 +167,7 @@ export default function App() {
     activeShapeId, setActiveShapeId,
     activeImageId, setActiveImageId,
     activeTextBoxId, setActiveTextBoxId,
+    selectedIds, setSelectedIds,
     drawMode, setDrawMode,
     cropState, setCropState,
     contextMenu, setContextMenu,
@@ -184,6 +185,7 @@ export default function App() {
     insertTextBox, handleTextBoxMouseDown, handleTextBoxContextMenu, handleTextBoxResizeHandleMouseDown,
     updateTextBoxContent, updateTextBoxStyle,
     imageInsertInputRef,
+    alignElements,
   } = canvasWithWorkspace
 
   const {
@@ -656,6 +658,8 @@ export default function App() {
           setCurrentFontFamily={setCurrentFontFamily}
           currentFontSize={currentFontSize}
           setCurrentFontSize={setCurrentFontSize}
+          selectedIds={selectedIds}
+          alignElements={alignElements}
         />
 
         <TabDialog
@@ -739,6 +743,7 @@ export default function App() {
                   setActiveShapeId(null)
                   setActiveImageId(null)
                   setActiveTextBoxId(null)
+                  setSelectedIds([])
                   if (editor && !drawMode) editor.commands.focus()
                 }}
                 style={{ position: 'relative', width: `${PAGE_WIDTH_PX}px`, flexShrink: 0, margin: '72px auto 180px', display: 'flex', flexDirection: 'column', gap: '20px', cursor: drawMode ? 'crosshair' : 'text', overflow: 'visible', backgroundColor: 'transparent', boxShadow: 'none', boxSizing: 'border-box' }}
@@ -758,24 +763,14 @@ export default function App() {
 
                 {/* Inserted Images */}
                 {insertedImages.map((img) => {
-                  const selected = activeImageId === img.id && (!cropState || cropState.imageId !== img.id)
+                  const selected = selectedIds.includes(img.id) && (!cropState || cropState.imageId !== img.id)
                   const isCropping = cropState && cropState.imageId === img.id
                   return (
                     <div
                       key={img.id}
                       onClick={(e) => e.stopPropagation()}
-                      onMouseDown={(e) => {
-                        if (drawMode || isCropping) return
-                        e.stopPropagation()
-                        setActiveImageId(img.id); setActiveShapeId(null); blurAllEditors(); pushCanvasHistory()
-                        canvasWithWorkspace.dragShapeRef.current = { targetType: 'image', mode: 'move', imageId: img.id, startClientX: e.clientX, startClientY: e.clientY, startX: img.x, startY: img.y }
-                      }}
-                      onContextMenu={(e) => {
-                        if (isCropping) return
-                        e.preventDefault(); e.stopPropagation()
-                        setActiveImageId(img.id); setActiveShapeId(null); blurAllEditors()
-                        setContextMenu({ open: true, x: e.clientX, y: e.clientY, targetId: img.id, type: 'image' })
-                      }}
+                      onMouseDown={(e) => canvasWithWorkspace.handleImageMouseDown(e, img)}
+                      onContextMenu={(e) => canvasWithWorkspace.handleImageContextMenu(e, img)}
                       style={{ position: 'absolute', left: `${img.x}px`, top: `${img.y}px`, width: `${img.w}px`, height: `${img.h}px`, zIndex: isCropping ? 550 : 450, cursor: drawMode ? 'crosshair' : (isCropping ? 'default' : 'move') }}
                     >
                       <img src={img.src} alt="Inserted" style={{ width: '100%', height: '100%', objectFit: 'fill', border: selected ? '2px solid #2563eb' : (isCropping ? 'none' : '1px solid #94a3b8') }} />
@@ -794,7 +789,7 @@ export default function App() {
                           <div style={{ position: 'absolute', top: `${cropState.top}px`, left: `${cropState.left}px`, right: `${cropState.right}px`, bottom: `${cropState.bottom}px`, border: '2px dashed #ffffff', boxShadow: '0 0 0 1px #000', cursor: 'move' }}>
                             {['nw', 'ne', 'sw', 'se'].map(handle => (
                               <div key={`crop-${handle}`}
-                                onMouseDown={(e) => { e.stopPropagation(); canvasWithWorkspace.dragShapeRef.current = { targetType: 'crop', handle, imageId: img.id, startClientX: e.clientX, startClientY: e.clientY, startTop: cropState.top, startRight: cropState.right, startBottom: cropState.bottom, startLeft: cropState.left, imgW: img.w, imgH: img.h } }}
+                                onMouseDown={(e) => canvasWithWorkspace.handleCropHandleMouseDown(e, img, handle)}
                                 style={{ position: 'absolute', width: '12px', height: '12px', background: '#2563eb', border: '2px solid #fff', borderRadius: '50%', [handle.includes('n') ? 'top' : 'bottom']: '-6px', [handle.includes('w') ? 'left' : 'right']: '-6px', cursor: `${handle}-resize` }}
                               />
                             ))}
@@ -812,22 +807,13 @@ export default function App() {
                 {/* Shapes */}
                 {shapes.map((shape) => {
                   const r = getShapeRect(shape)
-                  const selected = activeShapeId === shape.id
+                  const selected = selectedIds.includes(shape.id)
                   return (
                     <div
                       key={shape.id}
                       onClick={(e) => e.stopPropagation()}
-                      onMouseDown={(e) => {
-                        if (drawMode) return
-                        e.stopPropagation()
-                        setActiveShapeId(shape.id); setActiveImageId(null); setActiveTextBoxId(null); blurAllEditors(); pushCanvasHistory()
-                        canvasWithWorkspace.dragShapeRef.current = { targetType: 'shape', mode: 'move', shapeId: shape.id, startClientX: e.clientX, startClientY: e.clientY, startX: shape.x, startY: shape.y }
-                      }}
-                      onContextMenu={(e) => {
-                        e.preventDefault(); e.stopPropagation()
-                        setActiveShapeId(shape.id); setActiveImageId(null); setActiveTextBoxId(null); blurAllEditors()
-                        setContextMenu({ open: true, x: e.clientX, y: e.clientY, targetId: shape.id, type: 'shape' })
-                      }}
+                      onMouseDown={(e) => canvasWithWorkspace.handleShapeMouseDown(e, shape)}
+                      onContextMenu={(e) => canvasWithWorkspace.handleShapeContextMenu(e, shape)}
                       style={{ position: 'absolute', left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px`, zIndex: 500, cursor: drawMode ? 'crosshair' : 'move' }}
                     >
                       <svg width={r.w} height={r.h} style={{ overflow: 'visible' }}>
@@ -838,7 +824,7 @@ export default function App() {
                       </svg>
                       {selected && ['nw', 'ne', 'sw', 'se'].map(handle => (
                         <div key={handle}
-                          onMouseDown={(e) => { e.stopPropagation(); blurAllEditors(); canvasWithWorkspace.dragShapeRef.current = { targetType: 'shape', mode: 'resize', handle, shapeId: shape.id, startClientX: e.clientX, startClientY: e.clientY, startX: shape.x, startY: shape.y, startW: shape.w, startH: shape.h } }}
+                          onMouseDown={(e) => canvasWithWorkspace.handleShapeResizeHandleMouseDown(e, shape, handle)}
                           style={{ position: 'absolute', width: '8px', height: '8px', background: '#ffffff', border: '1px solid #1d4ed8', left: handle.includes('w') ? '-4px' : `${r.w - 4}px`, top: handle.includes('n') ? '-4px' : `${r.h - 4}px`, cursor: `${handle}-resize` }}
                         />
                       ))}
@@ -851,7 +837,7 @@ export default function App() {
                   <TextBoxShape
                     key={textBox.id}
                     textBox={textBox}
-                    isSelected={activeTextBoxId === textBox.id}
+                    isSelected={selectedIds.includes(textBox.id)}
                     onMouseDown={(e) => handleTextBoxMouseDown(e, textBox)}
                     onContextMenu={(e) => handleTextBoxContextMenu(e, textBox)}
                     onResizeHandleMouseDown={handleTextBoxResizeHandleMouseDown}
@@ -912,6 +898,8 @@ export default function App() {
           handleCopyForCanva={handleCopyForCanva}
           handleSelectAll={handleSelectAll}
           closeCtx={closeCtx}
+          selectedIds={selectedIds}
+          alignElements={alignElements}
         />
 
         {/* Resize Dialog */}
