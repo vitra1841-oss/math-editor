@@ -7,12 +7,6 @@ import { normalizeLatex } from './utils/normalizeLatex.js'
 export default function MathQuillEquationView({ node, updateAttributes, selected, editor, getPos }) {
   const { clearCanvasSelection, setActiveMathField, clearActiveMathField } = useEditorBridge()
 
-  // Track whether the last mousedown was followed by a drag, so we can
-  // skip the click-handler's node-selection when the user was just
-  // releasing a text-selection drag over the equation.
-  const isDraggingRef = useRef(false)
-  const mouseDownXRef = useRef(0)
-  const mouseDownYRef = useRef(0)
   const [isEditing, setIsEditing] = useState(() => {
     const initLatex = node.attrs.latex
     return !initLatex || initLatex.startsWith('__cmd__:')
@@ -177,7 +171,7 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
       data-latex={node.attrs.latex || ''}
     >
       {selected && !isEditing && (
-        <span className="mathquill-floating-toolbar" onMouseDown={(e) => e.stopPropagation()}>
+        <span className="mathquill-floating-toolbar" onMouseDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
           <span className="toolbar-item">
             <label>Fill:</label>
             <input
@@ -261,26 +255,8 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
         </span>
       ) : (
         <span
-          onMouseDown={(e) => {
-            // Record the start position so we can detect drag vs plain click
-            isDraggingRef.current = false
-            mouseDownXRef.current = e.clientX
-            mouseDownYRef.current = e.clientY
-          }}
-          onMouseMove={(e) => {
-            // If the mouse moves more than 4px during a press it's a drag
-            if (
-              Math.abs(e.clientX - mouseDownXRef.current) > 4 ||
-              Math.abs(e.clientY - mouseDownYRef.current) > 4
-            ) {
-              isDraggingRef.current = true
-            }
-          }}
           onClick={(e) => {
-            // If the user was dragging (text-selection), don't steal focus/selection
-            if (isDraggingRef.current) return
             if (typeof getPos === 'function' && editor) {
-              e.preventDefault()
               e.stopPropagation()
               clearCanvasSelection()
               editor.commands.setNodeSelection(getPos())

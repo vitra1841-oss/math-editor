@@ -11,6 +11,8 @@ export const MathEquation = Node.create({
 
   atom: true,
 
+  draggable: false,
+
   addAttributes() {
     return {
       latex: {

@@ -13,10 +13,12 @@ function DocumentEditor({
   onContextMenu,
   onPageCountChange,
   hasActiveCanvas,
-  pageCount
+  pageCount,
+  onCanvasPaste
 }) {
   const hasActiveCanvasRef = useRef(hasActiveCanvas);
   const onEditorReadyRef = useRef(onEditorReady);
+  const onCanvasPasteRef = useRef(onCanvasPaste);
 
   useEffect(() => {
     hasActiveCanvasRef.current = hasActiveCanvas;
@@ -25,6 +27,10 @@ function DocumentEditor({
   useEffect(() => {
     onEditorReadyRef.current = onEditorReady;
   }, [onEditorReady]);
+
+  useEffect(() => {
+    onCanvasPasteRef.current = onCanvasPaste;
+  }, [onCanvasPaste]);
 
   const editor = useEditor({
     extensions: [
@@ -45,6 +51,21 @@ function DocumentEditor({
           return true; // Swallow all keys inside TipTap when a canvas shape or image is selected
         }
         return false;
+      },
+      handlePaste(view, event) {
+        const text = event.clipboardData?.getData('text/plain') || ''
+        if (
+          text.includes('"type":"shape-copy"') ||
+          text.includes('"type":"image-copy"') ||
+          text.includes('"type":"textbox-copy"')
+        ) {
+          event.preventDefault()
+          if (typeof onCanvasPasteRef.current === 'function') {
+            onCanvasPasteRef.current()
+          }
+          return true
+        }
+        return false
       }
     },
     onUpdate({ editor }) {

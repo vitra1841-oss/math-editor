@@ -645,7 +645,8 @@ export function useCanvas({
         startX: item.x,
         startY: item.y,
         startW: item.w,
-        startH: item.h
+        startH: item.h,
+        shapeType: item.type || null
       }
     }
   }, [drawMode])
@@ -654,12 +655,6 @@ export function useCanvas({
     if (selectedIdsRef.current.length < 2) return;
     pushCanvasHistory();
     
-    const anchorId = selectedIdsRef.current[0];
-    const anchorItem = shapesRef.current.find(s => s.id === anchorId) || 
-                       textBoxesRef.current.find(tb => tb.id === anchorId) || 
-                       insertedImagesRef.current.find(img => img.id === anchorId);
-    if (!anchorItem) return;
-    
     const getElementRect = (item) => {
       if (item.id.startsWith('shape-')) {
         return getShapeRect(item);
@@ -667,36 +662,64 @@ export function useCanvas({
       return { x: item.x, y: item.y, w: item.w, h: item.h };
     }
     
-    const anchorRect = getElementRect(anchorItem);
+    // Collect all selected items with their rects
+    const selectedItems = selectedIdsRef.current.map(id => {
+      const item = shapesRef.current.find(s => s.id === id) || 
+                   textBoxesRef.current.find(tb => tb.id === id) || 
+                   insertedImagesRef.current.find(img => img.id === id);
+      if (!item) return null;
+      return { id, item, rect: getElementRect(item) };
+    }).filter(Boolean);
+    
+    if (selectedItems.length < 2) return;
+    
+    // Compute anchor reference values based on alignment direction
+    let anchorRect = { x: 0, y: 0, w: 0, h: 0 };
+    
+    if (alignmentType === 'left') {
+      const minX = Math.min(...selectedItems.map(si => si.rect.x));
+      anchorRect = { x: minX, y: 0, w: 0, h: 0 };
+    } else if (alignmentType === 'right') {
+      const maxRight = Math.max(...selectedItems.map(si => si.rect.x + si.rect.w));
+      anchorRect = { x: maxRight, y: 0, w: 0, h: 0 };
+    } else if (alignmentType === 'center') {
+      const minX = Math.min(...selectedItems.map(si => si.rect.x));
+      const maxRight = Math.max(...selectedItems.map(si => si.rect.x + si.rect.w));
+      const centerX = (minX + maxRight) / 2;
+      anchorRect = { x: centerX, y: 0, w: 0, h: 0 };
+    } else if (alignmentType === 'top') {
+      const minY = Math.min(...selectedItems.map(si => si.rect.y));
+      anchorRect = { x: 0, y: minY, w: 0, h: 0 };
+    } else if (alignmentType === 'bottom') {
+      const maxBottom = Math.max(...selectedItems.map(si => si.rect.y + si.rect.h));
+      anchorRect = { x: 0, y: maxBottom, w: 0, h: 0 };
+    } else if (alignmentType === 'middle') {
+      const minY = Math.min(...selectedItems.map(si => si.rect.y));
+      const maxBottom = Math.max(...selectedItems.map(si => si.rect.y + si.rect.h));
+      const centerY = (minY + maxBottom) / 2;
+      anchorRect = { x: 0, y: centerY, w: 0, h: 0 };
+    }
     
     const shapeUpdates = {};
     const textboxUpdates = {};
     const imageUpdates = {};
     
-    selectedIdsRef.current.forEach(id => {
-      if (id === anchorId) return; // skip anchor
-      
-      const item = shapesRef.current.find(s => s.id === id) || 
-                   textBoxesRef.current.find(tb => tb.id === id) || 
-                   insertedImagesRef.current.find(img => img.id === id);
-      if (!item) return;
-      
-      const itemRect = getElementRect(item);
+    selectedItems.forEach(({ id, item, rect: itemRect }) => {
       let dx = 0;
       let dy = 0;
       
       if (alignmentType === 'left') {
         dx = anchorRect.x - itemRect.x;
       } else if (alignmentType === 'right') {
-        dx = (anchorRect.x + anchorRect.w) - (itemRect.x + itemRect.w);
+        dx = anchorRect.x - (itemRect.x + itemRect.w);
       } else if (alignmentType === 'center') {
-        dx = (anchorRect.x + anchorRect.w / 2) - (itemRect.x + itemRect.w / 2);
+        dx = anchorRect.x - (itemRect.x + itemRect.w / 2);
       } else if (alignmentType === 'top') {
         dy = anchorRect.y - itemRect.y;
       } else if (alignmentType === 'bottom') {
-        dy = (anchorRect.y + anchorRect.h) - (itemRect.y + itemRect.h);
+        dy = anchorRect.y - (itemRect.y + itemRect.h);
       } else if (alignmentType === 'middle') {
-        dy = (anchorRect.y + anchorRect.h / 2) - (itemRect.y + itemRect.h / 2);
+        dy = anchorRect.y - (itemRect.y + itemRect.h / 2);
       }
       
       if (id.startsWith('shape-')) {
@@ -772,6 +795,101 @@ export function useCanvas({
       if (!target) return prev
       return [target, ...prev.filter(tb => tb.id !== id)]
     })
+  }
+
+  const copyTextBox = async (textBoxId) => {
+    const textBox = textBoxesRef.current.find(tb => tb.id === textBoxId)
+    if (!textBox) return
+    const copyStr = JSON.stringify({ type: 'textbox-copy', data: textBox })
+    await navigator.clipboard.writeText(copyStr).catch(() => null)
+  }
+
+  const pasteTextBox = async () => {
+    try {
+      const text = await navigator.clipboard.readText()
+      if (text && text.includes('textbox-copy')) {
+        const parsed = JSON.parse(text)
+        if (parsed.type === 'textbox-copy') {
+          const newTextBox = { ...parsed.data, id: `textbox-${Date.now()}`, x: parsed.data.x + 20, y: parsed.data.y + 20 }
+          pushCanvasHistory()
+          setTextBoxes(prev => [...prev, newTextBox])
+          setSelectedIds([newTextBox.id])
+          setActiveTextBoxId(newTextBox.id)
+          return true
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return false
+  }
+
+  const pasteFromCanvasRef = useRef(null)
+  
+  const pasteFromCanvas = async () => {
+    try {
+      const text = await navigator.clipboard.readText()
+      if (text && (text.includes('shape-copy') || text.includes('image-copy') || text.includes('textbox-copy'))) {
+        const parsed = JSON.parse(text)
+        if (parsed.type === 'shape-copy') {
+          const newShape = { ...parsed.data, id: `shape-${Date.now()}`, x: parsed.data.x + 20, y: parsed.data.y + 20 }
+          pushCanvasHistory()
+          setShapes(prev => [...prev, newShape])
+          setSelectedIds([newShape.id])
+          setActiveShapeId(newShape.id)
+          return true
+        } else if (parsed.type === 'image-copy') {
+          const newImg = { ...parsed.data, id: `img-${Date.now()}`, x: parsed.data.x + 20, y: parsed.data.y + 20 }
+          pushCanvasHistory()
+          setInsertedImages(prev => [...prev, newImg])
+          setSelectedIds([newImg.id])
+          setActiveImageId(newImg.id)
+          return true
+        } else if (parsed.type === 'textbox-copy') {
+          const newTextBox = { ...parsed.data, id: `textbox-${Date.now()}`, x: parsed.data.x + 20, y: parsed.data.y + 20 }
+          pushCanvasHistory()
+          setTextBoxes(prev => [...prev, newTextBox])
+          setSelectedIds([newTextBox.id])
+          setActiveTextBoxId(newTextBox.id)
+          return true
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return false
+  }
+  
+  pasteFromCanvasRef.current = pasteFromCanvas
+
+  const duplicateShape = async (shapeId) => {
+    const shape = shapesRef.current.find(s => s.id === shapeId)
+    if (!shape) return
+    const newShape = { ...shape, id: `shape-${Date.now()}`, x: shape.x + 20, y: shape.y + 20 }
+    pushCanvasHistory()
+    setShapes(prev => [...prev, newShape])
+    setSelectedIds([newShape.id])
+    setActiveShapeId(newShape.id)
+  }
+
+  const duplicateImage = async (imageId) => {
+    const img = insertedImagesRef.current.find(i => i.id === imageId)
+    if (!img) return
+    const newImg = { ...img, id: `img-${Date.now()}`, x: img.x + 20, y: img.y + 20 }
+    pushCanvasHistory()
+    setInsertedImages(prev => [...prev, newImg])
+    setSelectedIds([newImg.id])
+    setActiveImageId(newImg.id)
+  }
+
+  const duplicateTextBox = async (textBoxId) => {
+    const textBox = textBoxesRef.current.find(tb => tb.id === textBoxId)
+    if (!textBox) return
+    const newTextBox = { ...textBox, id: `textbox-${Date.now()}`, x: textBox.x + 20, y: textBox.y + 20 }
+    pushCanvasHistory()
+    setTextBoxes(prev => [...prev, newTextBox])
+    setSelectedIds([newTextBox.id])
+    setActiveTextBoxId(newTextBox.id)
   }
 
   const onCanvasMouseDown = (e) => {
@@ -933,13 +1051,19 @@ export function useCanvas({
             const copyStr = JSON.stringify({ type: 'image-copy', data: img });
             await navigator.clipboard.writeText(copyStr).catch(() => null);
           }
+        } else if (activeTextBoxId) {
+          const textBox = textBoxesRef.current.find(tb => tb.id === activeTextBoxId);
+          if (textBox) {
+            const copyStr = JSON.stringify({ type: 'textbox-copy', data: textBox });
+            await navigator.clipboard.writeText(copyStr).catch(() => null);
+          }
         }
       }
 
       if (cmdOrCtrl && e.key.toLowerCase() === 'v') {
         try {
           const text = await navigator.clipboard.readText();
-          if (text && (text.includes('shape-copy') || text.includes('image-copy'))) {
+          if (text && (text.includes('shape-copy') || text.includes('image-copy') || text.includes('textbox-copy'))) {
             const parsed = JSON.parse(text);
             if (parsed.type === 'shape-copy') {
               e.preventDefault();
@@ -955,11 +1079,31 @@ export function useCanvas({
               setInsertedImages(prev => [...prev, newImg]);
               setSelectedIds([newImg.id]);
               return;
+            } else if (parsed.type === 'textbox-copy') {
+              e.preventDefault();
+              const newTextBox = { ...parsed.data, id: `textbox-${Date.now()}`, x: parsed.data.x + 20, y: parsed.data.y + 20 };
+              pushCanvasHistory()
+              setTextBoxes(prev => [...prev, newTextBox]);
+              setSelectedIds([newTextBox.id]);
+              setActiveTextBoxId(newTextBox.id);
+              return;
             }
           }
         } catch {
           // ignore
         }
+      }
+
+      if (cmdOrCtrl && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        if (activeShapeId) {
+          duplicateShape(activeShapeId);
+        } else if (activeImageId) {
+          duplicateImage(activeImageId);
+        } else if (activeTextBoxId) {
+          duplicateTextBox(activeTextBoxId);
+        }
+        return;
       }
     }
     window.addEventListener('keydown', handleKeyDown)
@@ -1010,6 +1154,34 @@ export function useCanvas({
       let newW = st.startW;
       let newH = st.startH;
 
+      // Xử lý riêng cho line shape với 2 handles ở 2 đầu
+      if (st.shapeType === 'line') {
+        if (st.handle === 'start') {
+          // Di chuyển điểm đầu: tính toán lại x, y, w, h dựa trên vị trí mới của điểm đầu
+          // Điểm đầu mới: (st.startX + dx, st.startY + dy)
+          // Điểm cuối giữ nguyên: (st.startX + st.startW, st.startY + st.startH)
+          const newStartX = st.startX + dx;
+          const newStartY = st.startY + dy;
+          const endX = st.startX + st.startW;
+          const endY = st.startY + st.startH;
+          const newW = endX - newStartX;
+          const newH = endY - newStartY;
+
+          const next = { x: newStartX, y: newStartY, w: newW, h: newH };
+          return next;
+        } else if (st.handle === 'end') {
+          // Di chuyển điểm cuối: tính toán lại w, h dựa trên vị trí mới của điểm cuối
+          // Điểm đầu giữ nguyên: (st.startX, st.startY)
+          // Điểm cuối mới: (st.startX + st.startW + dx, st.startY + st.startH + dy)
+          const newW = st.startW + dx;
+          const newH = st.startH + dy;
+
+          const next = { x: st.startX, y: st.startY, w: newW, h: newH };
+          return next;
+        }
+      }
+
+      // Xử lý bình thường cho các shape khác với 4 handles
       if (st.handle.includes('e')) newW = st.startW + dx;
       if (st.handle.includes('w')) newW = st.startW - dx;
       if (st.handle.includes('s')) newH = st.startH + dy;
@@ -1194,6 +1366,13 @@ export function useCanvas({
     sendImageToBack,
     bringTextBoxToFront,
     sendTextBoxToBack,
+    copyTextBox,
+    pasteTextBox,
+    pasteFromCanvas,
+    pasteFromCanvasRef,
+    duplicateShape,
+    duplicateImage,
+    duplicateTextBox,
     handleOpenResizeDialog,
     applyCrop,
     insertImageFromClipboard,

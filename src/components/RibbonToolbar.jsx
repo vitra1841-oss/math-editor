@@ -7,6 +7,7 @@ import {
   CM_PX,
   roundCm,
 } from '../constants/layout.js'
+import { saveSetting, loadSetting } from '../db/workspaces.js'
 
 const MATH_TEMPLATES = [
   {
@@ -161,6 +162,37 @@ export function RibbonToolbar({
   const [fontSizeInputValue, setFontSizeInputValue] = useState(null)
   const [isAlignDropdownOpen, setIsAlignDropdownOpen] = useState(false)
 
+  // ── BYOK state ──────────────────────────────────────────────────────────
+  const [llmProvider, setLlmProvider] = useState('gemini')
+  const [apiKey, setApiKey] = useState('')
+  const [showKeyInput, setShowKeyInput] = useState(true)
+
+  useEffect(() => {
+    const initSettings = async () => {
+      const storedProvider = await loadSetting('llm_provider') || 'gemini'
+      setLlmProvider(storedProvider)
+      const storedKey = await loadSetting(`llm_api_key_${storedProvider}`) || ''
+      setApiKey(storedKey)
+      setShowKeyInput(!storedKey)
+    }
+    initSettings()
+  }, [])
+
+  useEffect(() => {
+    const syncProvider = async () => {
+      const storedKey = await loadSetting(`llm_api_key_${llmProvider}`) || ''
+      setApiKey(storedKey)
+      setShowKeyInput(!storedKey)
+      await saveSetting('llm_provider', llmProvider)
+    }
+    syncProvider()
+  }, [llmProvider])
+
+  const saveApiKey = async () => {
+    await saveSetting(`llm_api_key_${llmProvider}`, apiKey)
+    setShowKeyInput(false)
+  }
+
   // Color picker popover coordinates and active state
   const [activeColorPicker, setActiveColorPicker] = useState(null) // 'text' | 'highlight' | null
   const [pickerPosition, setPickerPosition] = useState({ top: 0, left: 0 })
@@ -218,8 +250,66 @@ export function RibbonToolbar({
           <button
             onClick={() => {
               const originalTitle = document.title;
-              document.title = 'document';
+              document.title = workspaceTitle || 'document';
+              
+              const canvasEl = document.querySelector('.editor-canvas-wrapper');
+              if (!canvasEl) return;
+
+              // ── XỬ LÝ SHIFT CÁC ĐỐI TƯỢNG ABSOLUTE KHI IN ──────────────────
+              // Trong editor, stride là 1143px (1123px page + 20px gap).
+              // Khi in, gap 20px bị loại bỏ nên stride thực tế là 1123px.
+              // Chúng ta cần dịch chuyển các đối tượng lên trên 20px mỗi trang để khớp với text.
+              const absoluteEls = canvasEl.querySelectorAll(':scope > *:not(.page-editor-container)');
+              const originalPositions = new Map();
+
+              absoluteEls.forEach(el => {
+                const top = parseFloat(el.style.top);
+                if (!isNaN(top)) {
+                  const pageIndex = Math.floor(top / 1143);
+                  if (pageIndex > 0) {
+                    originalPositions.set(el, el.style.top);
+                    el.style.top = `${top - (pageIndex * 20)}px`;
+                  }
+                }
+              });
+
+              // Thêm style tạm thời để xử lý layout in ấn
+              const style = document.createElement('style');
+              style.innerHTML = `
+                @media print {
+                  @page {
+                    size: A4;
+                    margin: 0;
+                  }
+                  .page-editor-container {
+                    background-image: none !important;
+                    height: auto !important;
+                    box-shadow: none !important;
+                    padding: 0 !important;
+                  }
+                  /* ProseMirror đã có padding-left: 75.6px (2cm) và các lề khác 37.8px (1cm) */
+                  .page-gap-widget {
+                    margin-bottom: -20px !important;
+                    visibility: hidden !important;
+                    /* Không sử dụng page-break-after: always ở đây để widget có thể tự nhiên 
+                       trải dài qua break, cung cấp margin-bottom của trang trước và margin-top của trang sau */
+                  }
+                  .editor-canvas-wrapper {
+                    gap: 0 !important;
+                    margin: 0 !important;
+                    padding: 0 !important;
+                  }
+                }
+              `;
+              document.head.appendChild(style);
+              
               window.print();
+              
+              // Khôi phục lại trạng thái cũ
+              document.head.removeChild(style);
+              originalPositions.forEach((oldTop, el) => {
+                el.style.top = oldTop;
+              });
               document.title = originalTitle;
             }}
             className="btn-image-import"
@@ -233,23 +323,37 @@ export function RibbonToolbar({
               const canvasEl = document.querySelector('.editor-canvas-wrapper');
               if (!canvasEl) return;
               try {
+                // Sử dụng scale: 2 để đảm bảo độ nét cao khi export
                 const canvas = await html2canvas(canvasEl, { scale: 2, useCORS: true, backgroundColor: '#ffffff' });
                 const imgData = canvas.toDataURL('image/jpeg', 1.0);
+                
+                // A4 chuẩn: 210mm x 297mm
                 const pdf = new jsPDF('p', 'mm', 'a4');
-                const imgWidth = 210;
-                const pageHeight = 297;
-                const imgHeight = (canvas.height * imgWidth) / canvas.width;
-                let heightLeft = imgHeight;
-                let position = 0;
-                pdf.addImage(imgData, 'JPEG', 0, position, imgWidth, imgHeight, undefined, 'FAST');
-                heightLeft -= pageHeight;
-                while (heightLeft > 0) {
-                  position = heightLeft - imgHeight;
-                  pdf.addPage();
-                  pdf.addImage(imgData, 'JPEG', 0, position, imgWidth, imgHeight, undefined, 'FAST');
-                  heightLeft -= pageHeight;
+                
+                const PAGE_HEIGHT_PX = 1123; // ~297mm
+                const PAGE_GAP_PX = 20;
+                const STRIDE_PX = PAGE_HEIGHT_PX + PAGE_GAP_PX; // 1143px
+                
+                // Tỷ lệ chuyển đổi mm sang px dựa trên chiều rộng A4 (210mm / 794px)
+                const mmPerPx = 210 / 794;
+                
+                const imgWidthMm = 210;
+                const totalImgHeightMm = (canvas.height * imgWidthMm) / canvas.width;
+                
+                // Tính số trang dựa trên chiều cao thực tế của editor container
+                const totalPages = Math.ceil((canvasEl.offsetHeight + PAGE_GAP_PX) / STRIDE_PX);
+                
+                for (let i = 0; i < totalPages; i++) {
+                  if (i > 0) pdf.addPage();
+                  // Vị trí Y của ảnh trên mỗi trang PDF:
+                  // Chúng ta skip chính xác 1143px (Stride) để sang trang tiếp theo,
+                  // nhưng mỗi trang PDF chỉ hiển thị 1123px (A4 Height), 
+                  // do đó 20px gap sẽ bị loại bỏ hoàn toàn.
+                  const positionYMm = -(i * STRIDE_PX * mmPerPx);
+                  pdf.addImage(imgData, 'JPEG', 0, positionYMm, imgWidthMm, totalImgHeightMm, undefined, 'FAST');
                 }
-                pdf.save('document.pdf');
+                
+                pdf.save(`${workspaceTitle || 'document'}.pdf`);
               } catch (error) {
                 console.error('Error generating PDF:', error);
               }
@@ -283,100 +387,153 @@ export function RibbonToolbar({
       >
         {/* 1. FILE TAB PANELS */}
         {activeRibbonTab === 'file' && (
-          <div className="ribbon-panel">
-            <div className="ribbon-panel-content">
-              <button
-                onClick={handleNewWorkspace}
-                className="btn-image-import"
-                style={{
-                  backgroundColor: '#2563eb',
-                  borderColor: '#1d4ed8',
-                  color: '#fff',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  height: '32px',
-                  padding: '0 12px',
-                  fontSize: '12px',
-                  borderRadius: '4px',
-                  fontWeight: '600'
-                }}
-                title="Create a completely new workspace document"
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="icon icon-tabler icons-tabler-outline icon-tabler-file-plus">
-                  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
-                  <path d="M14 3v4a1 1 0 0 0 1 1h4" />
-                  <path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2" />
-                  <path d="M12 11l0 6" />
-                  <path d="M9 14l6 0" />
-                </svg>
-                <span>New Document</span>
-              </button>
-
-              <div className="toolbar-divider" />
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <span style={{ fontSize: '12px', fontWeight: '600', color: '#4b5563' }}>Title:</span>
-                <input
-                  type="text"
-                  value={workspaceTitle}
-                  onChange={(e) => setWorkspaceTitle(e.target.value)}
-                  className="input-font-name"
-                  style={{ width: '150px', height: '32px', boxSizing: 'border-box', fontSize: '12px', padding: '0 8px' }}
-                  placeholder="Document Title"
-                />
-              </div>
-
-              <div className="toolbar-divider" />
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <span style={{ fontSize: '12px', fontWeight: '600', color: '#4b5563' }}>Open:</span>
-                <select
-                  value={currentWorkspaceId}
-                  onChange={(e) => switchWorkspace(e.target.value)}
-                  className="select-format"
-                  style={{ width: '160px', height: '32px', minHeight: '32px', boxSizing: 'border-box', padding: '0 6px', fontSize: '12px' }}
+          <>
+            <div className="ribbon-panel">
+              <div className="ribbon-panel-content">
+                <button
+                  onClick={handleNewWorkspace}
+                  className="btn-image-import"
+                  style={{
+                    backgroundColor: '#2563eb',
+                    borderColor: '#1d4ed8',
+                    color: '#fff',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    height: '32px',
+                    padding: '0 12px',
+                    fontSize: '12px',
+                    borderRadius: '4px',
+                    fontWeight: '600'
+                  }}
+                  title="Create a completely new workspace document"
                 >
-                  {workspacesList.map(ws => (
-                    <option key={ws.id} value={ws.id}>{ws.title || 'Untitled Document'}</option>
-                  ))}
-                </select>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="icon icon-tabler icons-tabler-outline icon-tabler-file-plus">
+                    <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                    <path d="M14 3v4a1 1 0 0 0 1 1h4" />
+                    <path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2" />
+                    <path d="M12 11l0 6" />
+                    <path d="M9 14l6 0" />
+                  </svg>
+                  <span>New Document</span>
+                </button>
+
+                <div className="toolbar-divider" />
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <span style={{ fontSize: '12px', fontWeight: '600', color: '#4b5563' }}>Title:</span>
+                  <input
+                    type="text"
+                    value={workspaceTitle}
+                    onChange={(e) => setWorkspaceTitle(e.target.value)}
+                    className="input-font-name"
+                    style={{ width: '150px', height: '32px', boxSizing: 'border-box', fontSize: '12px', padding: '0 8px' }}
+                    placeholder="Document Title"
+                  />
+                </div>
+
+                <div className="toolbar-divider" />
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <span style={{ fontSize: '12px', fontWeight: '600', color: '#4b5563' }}>Open:</span>
+                  <select
+                    value={currentWorkspaceId}
+                    onChange={(e) => switchWorkspace(e.target.value)}
+                    className="select-format"
+                    style={{ width: '160px', height: '32px', minHeight: '32px', boxSizing: 'border-box', padding: '0 6px', fontSize: '12px' }}
+                  >
+                    {workspacesList.map(ws => (
+                      <option key={ws.id} value={ws.id}>{ws.title || 'Untitled Document'}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="toolbar-divider" />
+
+                <button
+                  onClick={deleteCurrentWorkspace}
+                  className="btn-image-import"
+                  style={{
+                    backgroundColor: '#ef4444',
+                    borderColor: '#dc2626',
+                    color: '#fff',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    height: '32px',
+                    padding: '0 12px',
+                    fontSize: '12px',
+                    borderRadius: '4px',
+                    fontWeight: '600'
+                  }}
+                  disabled={workspacesList.length <= 1}
+                  title="Delete the currently selected workspace document permanently"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="icon icon-tabler icons-tabler-outline icon-tabler-trash">
+                    <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                    <path d="M4 7l16 0" />
+                    <path d="M10 11l0 6" />
+                    <path d="M14 11l0 6" />
+                    <path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12" />
+                    <path d="M9 7v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3" />
+                  </svg>
+                  <span>Delete</span>
+                </button>
               </div>
-
-              <div className="toolbar-divider" />
-
-              <button
-                onClick={deleteCurrentWorkspace}
-                className="btn-image-import"
-                style={{
-                  backgroundColor: '#ef4444',
-                  borderColor: '#dc2626',
-                  color: '#fff',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  height: '32px',
-                  padding: '0 12px',
-                  fontSize: '12px',
-                  borderRadius: '4px',
-                  fontWeight: '600'
-                }}
-                disabled={workspacesList.length <= 1}
-                title="Delete the currently selected workspace document permanently"
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="icon icon-tabler icons-tabler-outline icon-tabler-trash">
-                  <path stroke="none" d="M0 0h24v24H0z" fill="none" />
-                  <path d="M4 7l16 0" />
-                  <path d="M10 11l0 6" />
-                  <path d="M14 11l0 6" />
-                  <path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12" />
-                  <path d="M9 7v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3" />
-                </svg>
-                <span>Delete</span>
-              </button>
+              <div className="ribbon-panel-label">Document Management</div>
             </div>
-            <div className="ribbon-panel-label">Document Management</div>
-          </div>
+
+            <div className="ribbon-panel">
+              <div className="ribbon-panel-content" style={{ gap: '12px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <span style={{ fontSize: '11px', fontWeight: '600', color: '#4b5563' }}>Provider:</span>
+                  <select
+                    value={llmProvider}
+                    onChange={(e) => setLlmProvider(e.target.value)}
+                    disabled={!showKeyInput}
+                    className="select-format"
+                    style={{ width: '100px', height: '28px', fontSize: '11px', padding: '0 4px', opacity: showKeyInput ? 1 : 0.7 }}
+                  >
+                    <option value="gemini">Gemini</option>
+                    <option value="groq">Groq</option>
+                  </select>
+                </div>
+                
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <span style={{ fontSize: '11px', fontWeight: '600', color: '#4b5563' }}>API Key:</span>
+                  {showKeyInput ? (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                      <input
+                        type="password"
+                        value={apiKey}
+                        onChange={(e) => setApiKey(e.target.value)}
+                        className="input-font-name"
+                        style={{ width: '140px', height: '28px', fontSize: '11px', padding: '0 8px' }}
+                        placeholder="Paste your key here"
+                      />
+                      <button 
+                        onClick={saveApiKey}
+                        style={{ background: '#10b981', color: '#fff', border: 'none', borderRadius: '4px', padding: '4px 10px', fontSize: '11px', cursor: 'pointer', fontWeight: '600' }}
+                      >
+                        Save
+                      </button>
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <span style={{ fontSize: '11px', color: '#6b7280', letterSpacing: '2px' }}>••••••••••••</span>
+                      <button 
+                        onClick={() => setShowKeyInput(true)}
+                        style={{ background: '#f3f4f6', color: '#374151', border: '1px solid #d1d5db', borderRadius: '4px', padding: '4px 10px', fontSize: '11px', cursor: 'pointer', fontWeight: '600' }}
+                      >
+                        Change
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className="ribbon-panel-label">AI Keys</div>
+            </div>
+          </>
         )}
 
         {/* 2. HOME TAB PANELS */}
@@ -714,7 +871,7 @@ export function RibbonToolbar({
                 <button
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => editor && editor.chain().focus().updateAttributes('paragraph', { align: 'left' }).updateAttributes('heading', { align: 'left' }).run()}
-                  className={`btn-format ${editor && (editor.isActive({ align: 'left' }) || (!editor.isActive({ align: 'center' }) && !editor.isActive({ align: 'right' }) && !editor.isActive({ align: 'justify' }))) ? 'is-active' : ''}`}
+                  className={`btn-format ${editor && (editor.isActive({ align: 'left' }) || (!editor.isActive({ align: 'center' }) && !editor.isActive({ align: 'right' }))) ? 'is-active' : ''}`}
                   title="Align Left"
                 >
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="icon icon-tabler icons-tabler-outline icon-tabler-align-left">
@@ -750,20 +907,6 @@ export function RibbonToolbar({
                     <path d="M6 18l14 0" />
                   </svg>
                 </button>
-                <button
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => editor && editor.chain().focus().updateAttributes('paragraph', { align: 'justify' }).updateAttributes('heading', { align: 'justify' }).run()}
-                  className={`btn-format ${editor && editor.isActive({ align: 'justify' }) ? 'is-active' : ''}`}
-                  title="Align Justify"
-                >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="icon icon-tabler icons-tabler-outline icon-tabler-align-justified">
-                    <path stroke="none" d="M0 0h24v24H0z" fill="none" />
-                    <path d="M4 6l16 0" />
-                    <path d="M4 12l16 0" />
-                    <path d="M4 18l12 0" />
-                  </svg>
-                </button>
-
                 <div className="toolbar-divider" />
 
                 <button

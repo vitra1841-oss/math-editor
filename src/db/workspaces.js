@@ -1,5 +1,6 @@
 const DB_NAME = 'math-editor-db'
 const STORE_NAME = 'workspaces'
+const SETTINGS_STORE = 'settings'
 
 export const META_KEY = 'math-editor-active-workspace'
 
@@ -29,11 +30,14 @@ export const cleanDocumentNode = (node) => {
 
 const openDB = () => {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 3)
+    const request = indexedDB.open(DB_NAME, 4)
     request.onupgradeneeded = (event) => {
       const db = event.target.result
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         db.createObjectStore(STORE_NAME, { keyPath: 'id' })
+      }
+      if (!db.objectStoreNames.contains(SETTINGS_STORE)) {
+        db.createObjectStore(SETTINGS_STORE)
       }
     }
     request.onsuccess = (event) => {
@@ -42,6 +46,28 @@ const openDB = () => {
     request.onerror = (event) => {
       reject(event.target.error)
     }
+  })
+}
+
+export const saveSetting = async (key, value) => {
+  const db = await openDB()
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(SETTINGS_STORE, 'readwrite')
+    const store = transaction.objectStore(SETTINGS_STORE)
+    const request = store.put(value, key)
+    request.onsuccess = () => resolve()
+    request.onerror = (e) => reject(e.target.error)
+  })
+}
+
+export const loadSetting = async (key) => {
+  const db = await openDB()
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(SETTINGS_STORE, 'readonly')
+    const store = transaction.objectStore(SETTINGS_STORE)
+    const request = store.get(key)
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = (e) => reject(e.target.error)
   })
 }
 

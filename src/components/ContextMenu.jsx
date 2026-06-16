@@ -165,6 +165,14 @@ const Icons = {
       <path d="M9 6l6 6l-6 6" />
     </svg>
   ),
+  Duplicate: (
+    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M7 9.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667l0 -8.666" />
+      <path d="M4.012 16.737a2 2 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1" />
+      <path d="M11 14l2 2l4 -4" />
+    </svg>
+  ),
 }
 
 function ContextMenuItem({ icon, label, shortcut, onClick, className = '', active = false }) {
@@ -197,6 +205,12 @@ export function ContextMenu({
   sendImageToBack,
   bringTextBoxToFront,
   sendTextBoxToBack,
+  copyTextBox,
+  pasteTextBox,
+  pasteFromCanvas,
+  duplicateShape,
+  duplicateImage,
+  duplicateTextBox,
   handleOpenResizeDialog,
   handleEditorCopy,
   handleEditorCut,
@@ -241,6 +255,8 @@ export function ContextMenu({
     if (!shape) return null
     return (
       <>
+        <ContextMenuItem icon={Icons.Duplicate} label="Duplicate" shortcut="Ctrl+D" onClick={() => { duplicateShape(shape.id); closeCtx() }} />
+        <div className="ctx-separator" />
         <div className="ctx-color-picker-item" onClick={(e) => e.stopPropagation()}>
           <span className="ctx-icon">{Icons.NoFill}</span>
           <span className="ctx-label">Fill Color</span>
@@ -310,6 +326,8 @@ export function ContextMenu({
     if (!img) return null
     return (
       <>
+        <ContextMenuItem icon={Icons.Duplicate} label="Duplicate" shortcut="Ctrl+D" onClick={() => { duplicateImage(img.id); closeCtx() }} />
+        <div className="ctx-separator" />
         <ContextMenuItem icon={Icons.Resize} label="Resize" onClick={() => { handleOpenResizeDialog(img.id); closeCtx() }} />
         <ContextMenuItem icon={Icons.Crop} label="Crop" onClick={() => { setCropState({ imageId: img.id, top: 0, right: 0, bottom: 0, left: 0 }); closeCtx() }} />
         <div className="ctx-separator" />
@@ -331,6 +349,11 @@ export function ContextMenu({
     if (!textBox) return null
     return (
       <>
+        <ContextMenuItem icon={Icons.Duplicate} label="Duplicate" shortcut="Ctrl+D" onClick={() => { duplicateTextBox(textBox.id); closeCtx() }} />
+        <div className="ctx-separator" />
+        <ContextMenuItem icon={Icons.Copy} label="Copy" shortcut="Ctrl+C" onClick={() => { copyTextBox(textBox.id); closeCtx() }} />
+        <ContextMenuItem icon={Icons.Paste} label="Paste" shortcut="Ctrl+V" onClick={() => { pasteTextBox(); closeCtx() }} />
+        <div className="ctx-separator" />
         <ContextMenuItem icon={Icons.BringToFront} label="Bring to Front" onClick={() => { bringTextBoxToFront(textBox.id); closeCtx() }} />
         <ContextMenuItem icon={Icons.SendToBack} label="Send to Back" onClick={() => { sendTextBoxToBack(textBox.id); closeCtx() }} />
         <div className="ctx-separator" />
@@ -383,6 +406,14 @@ export function ContextMenu({
     )
   }
 
+  const renderCanvasMenu = () => {
+    return (
+      <>
+        <ContextMenuItem icon={Icons.Paste} label="Paste" shortcut="Ctrl+V" onClick={() => { pasteFromCanvas(); closeCtx() }} />
+      </>
+    )
+  }
+
   return (
     <div
       className="ctx-menu"
@@ -395,6 +426,7 @@ export function ContextMenu({
       {contextMenu.type === 'image' && renderImageMenu()}
       {contextMenu.type === 'textbox' && renderTextBoxMenu()}
       {contextMenu.type === 'multi' && renderMultiMenu()}
+      {contextMenu.type === 'canvas' && renderCanvasMenu()}
     </div>
   )
 }

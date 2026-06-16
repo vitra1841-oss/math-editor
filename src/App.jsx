@@ -9,6 +9,7 @@ import {
   roundCm,
 } from './constants/layout.js'
 import { normalizeLatex } from './utils/normalizeLatex.js'
+import { loadSetting } from './db/workspaces.js'
 import { EditorBridgeProvider } from './context/EditorBridgeProvider.jsx'
 import { useWorkspace } from './hooks/useWorkspace.js'
 import { useCanvas } from './hooks/useCanvas.js'
@@ -180,6 +181,11 @@ export default function App() {
     onTextChangeTrack, performUndo, performRedo,
     bringShapeToFront, sendShapeToBack, bringImageToFront, sendImageToBack,
     bringTextBoxToFront, sendTextBoxToBack,
+    copyTextBox, pasteTextBox,
+    pasteFromCanvas,
+    duplicateShape,
+    duplicateImage,
+    duplicateTextBox,
     handleOpenResizeDialog, applyCrop, insertImageFromClipboard,
     handleEditorCopy, handleEditorCut, handleEditorPaste, handleCopyForCanva, handleSelectAll,
     insertTextBox, handleTextBoxMouseDown, handleTextBoxContextMenu, handleTextBoxResizeHandleMouseDown,
@@ -425,22 +431,31 @@ export default function App() {
     setErrorMsg(null)
     setIsLoading(true)
 
-    const apiKey = import.meta.env.VITE_API_KEY
-    if (!apiKey) { setErrorMsg('API key is not configured in .env'); setIsLoading(false); return }
+    // ── BYOK: Lấy key từ IndexedDB ──────────────────────────────────────
+    const provider = await loadSetting('llm_provider') || 'gemini'
+    const apiKey = await loadSetting(`llm_api_key_${provider}`)
 
-    const isGroq = apiKey.startsWith('gsk_')
+    if (!apiKey) {
+      setErrorMsg(`Vui lòng nhập API Key cho ${provider.toUpperCase()} trong tab File trước khi thực hiện.`)
+      setIsLoading(false)
+      return
+    }
+
     let items
 
     try {
-      if (isGroq) {
+      if (provider === 'groq') {
         const base64Data = await fileToBase64(file)
-        const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        const baseUrl = 'https://api.groq.com/openai/v1/chat/completions'
+        const model = 'meta-llama/llama-4-scout-17b-16e-instruct'
+
+        const response = await fetch(baseUrl, {
           method: 'POST',
           headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            model: 'meta-llama/llama-4-scout-17b-16e-instruct',
+            model: model,
             messages: [{ role: 'user', content: [
-              { type: 'text', text: 'Extract all text and math equations from this image in order. Return a JSON array of objects, where each object represents a separate line or paragraph of the document in the image. Follow these rules for the JSON objects: 1) For a line containing only plain text, return: {"text": "plain text content"}. 2) For a line containing both text and a mathematical equation (like "b) Chứng minh: BD.CE = DE^2/4"), return: {"text": "text content before equation", "equations": "LaTeX string of the equation"}. 3) For a line containing only a mathematical equation, return: {"equations": "LaTeX string of the equation"}. Do NOT include LaTeX commands or mathematical formulas inside the "text" field. In the "equations" field, write the formula as a clean LaTeX string. Do NOT wrap it in $, $$, or any LaTeX delimiters. Preserve the exact layout and line breaks of the original image.' },
+              { type: 'text', text: 'Extract all text and math equations from this image in order. Return a JSON array of objects, where each object represents a separate line or paragraph of the document in the image. Follow these rules for the JSON objects: 1) For a line containing only plain text, return: {"text": "plain text content"}. 2) For a line containing both text and a mathematical equation (like "b) Chứng minh: BD.CE = DE^2/4"), return: {"text": "text content before equation", "equations": "LaTeX string of the equation"}. 3) For a line containing only a mathematical equation, return: {"equations": "LaTeX string of the equation"}. Do NOT include LaTeX commands or mathematical formulas inside the "text" field. In the "equations" field, write the formula as a clean LaTeX string. Do NOT wrap it in $, $$, or any LaTeX delimiters. Preserve the exact layout and line breaks of the original image. IMPORTANT: The examples in parentheses (like "b) Chứng minh: BD.CE = DE^2/4") are ONLY format examples to show the JSON structure. Do NOT include these example texts in your output. Extract ONLY the actual content from the image. Do NOT include any information that is not present in the image.' },
               { type: 'image_url', image_url: { url: `data:${file.type};base64,${base64Data}` } }
             ]}],
             response_format: { type: 'json_object' }
@@ -448,21 +463,24 @@ export default function App() {
         })
         if (!response.ok) {
           const errorData = await response.json().catch(() => ({}))
-          throw new Error(errorData.error?.message || `Groq API error ${response.status}`)
+          throw new Error(errorData.error?.message || `${provider.toUpperCase()} API error ${response.status}`)
         }
         const data = await response.json()
         const content = data.choices?.[0]?.message?.content
-        if (!content) throw new Error('No content returned from Groq API')
-        console.log('Raw LLM Response (Groq):', content)
+        if (!content) throw new Error(`No content returned from ${provider.toUpperCase()} API`)
+        console.log(`Raw LLM Response (${provider.toUpperCase()}):`, content)
         const parsed = JSON.parse(content)
-        // Handle different response structures from Groq
-        items = parsed.equations || parsed.items || parsed
-        // If parsed is an object with unknown keys, try to find the array
-        if (!Array.isArray(items)) {
+        
+        // Cải thiện logic bóc tách dữ liệu từ object
+        if (Array.isArray(parsed)) {
+          items = parsed
+        } else {
+          // Nếu là object, tìm key chứa array hoặc trả về chính object đó trong array
           const arrayKey = Object.keys(parsed).find(key => Array.isArray(parsed[key]))
-          if (arrayKey) items = parsed[arrayKey]
+          items = arrayKey ? parsed[arrayKey] : [parsed]
         }
       } else {
+        // Mặc định là Google AI
         const genAI = new GoogleGenerativeAI(apiKey)
         const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash-lite' })
         const imagePart = await new Promise((resolve, reject) => {
@@ -471,16 +489,24 @@ export default function App() {
           reader.onerror = reject
           reader.readAsDataURL(file)
         })
-        const result = await model.generateContent(['Extract all text and math equations from this image in order. Return a JSON array of objects, where each object represents a separate line or paragraph of the document in the image. Follow these rules for the JSON objects: 1) For a line containing only plain text, return: {"text": "plain text content"}. 2) For a line containing both text and a mathematical equation (like "b) Chứng minh: BD.CE = DE^2/4"), return: {"text": "text content before equation", "equations": "LaTeX string of the equation"}. 3) For a line containing only a mathematical equation, return: {"equations": "LaTeX string of the equation"}. Do NOT include LaTeX commands or mathematical formulas inside the "text" field. In the "equations" field, write the formula as a clean LaTeX string. Do NOT wrap it in $, $$, or any LaTeX delimiters. Preserve the exact layout and line breaks of the original image. Return only the raw JSON array.', imagePart])
+        const result = await model.generateContent(['Extract all text and math equations from this image in order. Return a JSON array of objects, where each object represents a separate line or paragraph of the document in the image. Follow these rules for the JSON objects: 1) For a line containing only plain text, return: {"text": "plain text content"}. 2) For a line containing both text and a mathematical equation (like "b) Chứng minh: BD.CE = DE^2/4"), return: {"text": "text content before equation", "equations": "LaTeX string of the equation"}. 3) For a line containing only a mathematical equation, return: {"equations": "LaTeX string of the equation"}. Do NOT include LaTeX commands or mathematical formulas inside the "text" field. In the "equations" field, write the formula as a clean LaTeX string. Do NOT wrap it in $, $$, or any LaTeX delimiters. Preserve the exact layout and line breaks of the original image. IMPORTANT: The examples in parentheses (like "b) Chứng minh: BD.CE = DE^2/4") are ONLY format examples to show the JSON structure. Do NOT include these example texts in your output. Extract ONLY the actual content from the image. Do NOT include any information that is not present in the image. Return only the raw JSON array.', imagePart])
         const responseText = result.response.text()
-        console.log('Raw LLM Response (Gemini):', responseText)
+        console.log('Raw LLM Response (Google AI):', responseText)
         let cleanedText = responseText.trim().replace(/```[a-zA-Z]*\n?/g, '').replace(/```/g, '').trim()
         const arrayMatch = cleanedText.match(/\[[\s\S]*\]/)
         if (arrayMatch) { items = JSON.parse(arrayMatch[0]) }
-        else throw new Error('No valid JSON array found in Gemini response.')
+        else {
+          // Fallback nếu AI trả về object thay vì array
+          try {
+            const parsedObj = JSON.parse(cleanedText)
+            items = Array.isArray(parsedObj) ? parsedObj : [parsedObj]
+          } catch(e) {
+            throw new Error('No valid JSON found in Gemini response.')
+          }
+        }
       }
 
-      const flatItems = items.flat(Infinity).filter(item => item && typeof item === 'object')
+      const flatItems = Array.isArray(items) ? items.flat(Infinity).filter(item => item && typeof item === 'object') : []
       if (flatItems.length === 0) { setErrorMsg('No content found in image'); return }
 
       let chain = ocrEditor.chain().focus()
@@ -526,11 +552,11 @@ export default function App() {
     } catch (err) {
       console.error(err)
       const errMsg = String(err.message || err).toLowerCase()
-      const serviceName = isGroq ? 'Groq' : 'Gemini'
+      const serviceName = provider.toUpperCase()
       let friendlyMsg = `An error occurred while analyzing the image via ${serviceName}. Please try again!`
       if (errMsg.includes('503') || errMsg.includes('overloaded')) friendlyMsg = `${serviceName} server is overloaded. Please retry!`
       else if (errMsg.includes('429') || errMsg.includes('quota')) friendlyMsg = 'Rate limit reached. Please wait and try again!'
-      else if (errMsg.includes('api key') || errMsg.includes('400')) friendlyMsg = `Invalid ${serviceName} API key. Please check your .env!`
+      else if (errMsg.includes('api key') || errMsg.includes('400')) friendlyMsg = `Invalid ${serviceName} API key. Please check your settings in File tab!`
       else if (errMsg.includes('network') || errMsg.includes('fetch')) friendlyMsg = 'Network error. Check your internet connection!'
       else if (err.message) friendlyMsg = `Error: ${err.message}`
       setErrorMsg(friendlyMsg)
@@ -725,9 +751,24 @@ export default function App() {
                 className="editor-canvas-wrapper"
                 onMouseDown={(e) => {
                   setShapeContextMenu({ open: false, x: 0, y: 0, targetId: null, targetType: null })
-                  setActiveShapeId(null)
-                  setActiveImageId(null)
-                  setActiveTextBoxId(null)
+                  
+                  // Clear canvas selection when clicking "empty" space (background or editor)
+                  // and not currently drawing
+                  if (!drawMode && e.button === 0) {
+                    // Check if we clicked on an actual object (they should have stopped propagation, 
+                    // but just in case, we check target)
+                    const isObject = e.target.closest('.shape-container') || 
+                                   e.target.closest('.image-container') || 
+                                   e.target.closest('.text-box-shape')
+                    
+                    if (!isObject) {
+                      setActiveShapeId(null)
+                      setActiveImageId(null)
+                      setActiveTextBoxId(null)
+                      setSelectedIds([])
+                    }
+                  }
+
                   if (!drawMode || e.button !== 0) return
                   e.preventDefault()
                   const rect = e.currentTarget.getBoundingClientRect()
@@ -738,13 +779,32 @@ export default function App() {
                   setShapes(prev => [...prev, { id: shapeId, type: drawMode, x, y, w: 1, h: 1, fill: 'rgba(59,130,246,0.2)', stroke: '#1d4ed8' }])
                   canvasWithWorkspace.drawStateRef.current = { shapeId, shapeType: drawMode, startX: x, startY: y, wrapperRect: rect }
                 }}
+                onContextMenu={(e) => {
+                  const isObject = e.target.closest('.shape-container') || 
+                                 e.target.closest('.image-container') || 
+                                 e.target.closest('.text-box-shape') ||
+                                 e.target.closest('.ProseMirror')
+                  
+                  if (!isObject) {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    blurAllEditors()
+                    setContextMenu({ open: true, x: e.clientX, y: e.clientY, type: 'canvas', targetId: null })
+                  }
+                }}
                 onClick={(e) => {
-                  if (e.target !== e.currentTarget) return
-                  setActiveShapeId(null)
-                  setActiveImageId(null)
-                  setActiveTextBoxId(null)
-                  setSelectedIds([])
-                  if (editor && !drawMode) editor.commands.focus()
+                  // Deselect objects when clicking outside them
+                  const isObject = e.target.closest('.shape-container') || 
+                                 e.target.closest('.image-container') || 
+                                 e.target.closest('.text-box-shape')
+                  
+                  if (!isObject) {
+                    setActiveShapeId(null)
+                    setActiveImageId(null)
+                    setActiveTextBoxId(null)
+                    setSelectedIds([])
+                    if (editor && !drawMode) editor.commands.focus()
+                  }
                 }}
                 style={{ position: 'relative', width: `${PAGE_WIDTH_PX}px`, flexShrink: 0, margin: '72px auto 180px', display: 'flex', flexDirection: 'column', gap: '20px', cursor: drawMode ? 'crosshair' : 'text', overflow: 'visible', backgroundColor: 'transparent', boxShadow: 'none', boxSizing: 'border-box' }}
               >
@@ -759,6 +819,7 @@ export default function App() {
                   onPageCountChange={stableOnPageCountChange}
                   hasActiveCanvas={hasActiveCanvas}
                   pageCount={pageCount}
+                  onCanvasPaste={() => canvasWithWorkspace.pasteFromCanvasRef.current?.()}
                 />
 
                 {/* Inserted Images */}
@@ -808,6 +869,10 @@ export default function App() {
                 {shapes.map((shape) => {
                   const r = getShapeRect(shape)
                   const selected = selectedIds.includes(shape.id)
+                  // Calculate offsets to center the shape if it's smaller than the minimum 6px box
+                  const offsetX = (r.w - Math.abs(shape.w)) / 2;
+                  const offsetY = (r.h - Math.abs(shape.h)) / 2;
+
                   return (
                     <div
                       key={shape.id}
@@ -816,18 +881,58 @@ export default function App() {
                       onContextMenu={(e) => canvasWithWorkspace.handleShapeContextMenu(e, shape)}
                       style={{ position: 'absolute', left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px`, zIndex: 500, cursor: drawMode ? 'crosshair' : 'move' }}
                     >
-                      <svg width={r.w} height={r.h} style={{ overflow: 'visible' }}>
+                      <svg width={r.w} height={r.h} style={{ overflow: 'visible', display: 'block' }}>
                         {shape.type === 'rectangle' && <rect x="0" y="0" width={r.w} height={r.h} fill={shape.fill} stroke={shape.stroke === 'transparent' ? 'none' : shape.stroke} strokeWidth={shape.stroke === 'transparent' ? 0 : (shape.strokeWidth || 2)} />}
                         {shape.type === 'circle' && <ellipse cx={r.w / 2} cy={r.h / 2} rx={r.w / 2} ry={r.h / 2} fill={shape.fill} stroke={shape.stroke === 'transparent' ? 'none' : shape.stroke} strokeWidth={shape.stroke === 'transparent' ? 0 : (shape.strokeWidth || 2)} />}
                         {shape.type === 'triangle' && <polygon points={`${r.w / 2},0 0,${r.h} ${r.w},${r.h}`} fill={shape.fill} stroke={shape.stroke === 'transparent' ? 'none' : shape.stroke} strokeWidth={shape.stroke === 'transparent' ? 0 : (shape.strokeWidth || 2)} />}
-                        {shape.type === 'line' && <line x1={shape.w < 0 ? Math.abs(shape.w) : 0} y1={shape.h < 0 ? Math.abs(shape.h) : 0} x2={shape.w < 0 ? 0 : Math.abs(shape.w)} y2={shape.h < 0 ? 0 : Math.abs(shape.h)} stroke={shape.stroke === 'transparent' ? 'none' : shape.stroke} strokeWidth={shape.stroke === 'transparent' ? 0 : (shape.strokeWidth || 3)} />}
+                        {shape.type === 'line' && (
+                          <line 
+                            x1={(shape.w < 0 ? Math.abs(shape.w) : 0) + offsetX} 
+                            y1={(shape.h < 0 ? Math.abs(shape.h) : 0) + offsetY} 
+                            x2={(shape.w < 0 ? 0 : Math.abs(shape.w)) + offsetX} 
+                            y2={(shape.h < 0 ? 0 : Math.abs(shape.h)) + offsetY} 
+                            stroke={shape.stroke === 'transparent' ? 'none' : shape.stroke} 
+                            strokeWidth={shape.stroke === 'transparent' ? 0 : (shape.strokeWidth || 3)} 
+                          />
+                        )}
                       </svg>
-                      {selected && ['nw', 'ne', 'sw', 'se'].map(handle => (
-                        <div key={handle}
-                          onMouseDown={(e) => canvasWithWorkspace.handleShapeResizeHandleMouseDown(e, shape, handle)}
-                          style={{ position: 'absolute', width: '8px', height: '8px', background: '#ffffff', border: '1px solid #1d4ed8', left: handle.includes('w') ? '-4px' : `${r.w - 4}px`, top: handle.includes('n') ? '-4px' : `${r.h - 4}px`, cursor: `${handle}-resize` }}
-                        />
-                      ))}
+                      {selected && (shape.type === 'line' ? ['start', 'end'] : ['nw', 'ne', 'sw', 'se']).map(handle => {
+                        // Tính toán vị trí chính xác của 2 đầu line
+                        const startX = shape.w < 0 ? Math.abs(shape.w) : 0;
+                        const startY = shape.h < 0 ? Math.abs(shape.h) : 0;
+                        const endX = shape.w < 0 ? 0 : Math.abs(shape.w);
+                        const endY = shape.h < 0 ? 0 : Math.abs(shape.h);
+
+                        const handleTop = (handle === 'start' ? startY : endY) + offsetY;
+                        const handleLeft = (handle === 'start' ? startX : endX) + offsetX;
+
+                        return (
+                          <div key={handle}
+                            onMouseDown={(e) => canvasWithWorkspace.handleShapeResizeHandleMouseDown(e, shape, handle)}
+                            style={shape.type === 'line' ? {
+                              position: 'absolute',
+                              width: '10px',
+                              height: '10px',
+                              background: '#ffffff',
+                              border: '2px solid #1d4ed8',
+                              borderRadius: '50%',
+                              left: `${handleLeft - 5}px`,
+                              top: `${handleTop - 5}px`,
+                              cursor: 'move',
+                              zIndex: 10
+                            } : {
+                              position: 'absolute',
+                              width: '8px',
+                              height: '8px',
+                              background: '#ffffff',
+                              border: '1px solid #1d4ed8',
+                              left: handle.includes('w') ? '-4px' : `${r.w - 4}px`,
+                              top: handle.includes('n') ? '-4px' : `${r.h - 4}px`,
+                              cursor: `${handle}-resize`
+                            }}
+                          />
+                        );
+                      })}
                     </div>
                   )
                 })}
@@ -891,6 +996,12 @@ export default function App() {
           sendImageToBack={sendImageToBack}
           bringTextBoxToFront={bringTextBoxToFront}
           sendTextBoxToBack={sendTextBoxToBack}
+          copyTextBox={copyTextBox}
+          pasteTextBox={pasteTextBox}
+          pasteFromCanvas={pasteFromCanvas}
+          duplicateShape={duplicateShape}
+          duplicateImage={duplicateImage}
+          duplicateTextBox={duplicateTextBox}
           handleOpenResizeDialog={handleOpenResizeDialog}
           handleEditorCopy={handleEditorCopy}
           handleEditorCut={handleEditorCut}

@@ -68,7 +68,6 @@ export function TextBoxShape({
     // Alignment is tricky with queryCommandValue
     if (document.queryCommandState('justifyCenter')) styles.align = 'center'
     else if (document.queryCommandState('justifyRight')) styles.align = 'right'
-    else if (document.queryCommandState('justifyFull')) styles.align = 'justify'
 
     // Handle font size mapping (execCommand uses 1-7, but we want px)
     // However, if we used styleWithCSS, it might return px.
