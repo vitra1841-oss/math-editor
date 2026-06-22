@@ -452,12 +452,16 @@ export default function App() {
         const response = await fetch(baseUrl, {
           method: 'POST',
           headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({
+                body: JSON.stringify({
             model: model,
-            messages: [{ role: 'user', content: [
-              { type: 'text', text: 'Extract all text and math equations from this image in order. Return a JSON array of objects, where each object represents a separate line or paragraph of the document in the image. Follow these rules for the JSON objects: 1) For a line containing only plain text, return: {"text": "plain text content"}. 2) For a line containing both text and a mathematical equation (like "b) Chứng minh: BD.CE = DE^2/4"), return: {"text": "text content before equation", "equations": "LaTeX string of the equation"}. 3) For a line containing only a mathematical equation, return: {"equations": "LaTeX string of the equation"}. Do NOT include LaTeX commands or mathematical formulas inside the "text" field. In the "equations" field, write the formula as a clean LaTeX string. Do NOT wrap it in $, $$, or any LaTeX delimiters. Preserve the exact layout and line breaks of the original image. IMPORTANT: The examples in parentheses (like "b) Chứng minh: BD.CE = DE^2/4") are ONLY format examples to show the JSON structure. Do NOT include these example texts in your output. Extract ONLY the actual content from the image. Do NOT include any information that is not present in the image.' },
-              { type: 'image_url', image_url: { url: `data:${file.type};base64,${base64Data}` } }
-            ]}],
+            temperature: 0.1,
+            messages: [
+              { role: 'system', content: 'You convert images of math documents to structured JSON. Output format: {"paragraphs": [[...], [...]]} where each inner array is one document line, containing segment objects. Each segment has EITHER "text" (plain natural language, ZERO LaTeX) OR "equations" (LaTeX only, NO $ delimiters), NEVER both.' },
+              { role: 'user', content: [
+                { type: 'text', text: 'Extract ALL content from this image.\n\nOutput structure:\n{"paragraphs": [\n  [segment, segment, ...],  // line 1\n  [segment, segment, ...]   // line 2\n]}\n\nEach segment is EITHER:\n- {"text": "plain text, NO LaTeX at all"} \n- {"equations": "LaTeX math, NO $ delimiters"}\n\nFor a line with BOTH text and equations inline, use MULTIPLE segments per line:\n  {"text": "text before math"}, {"equations": "the math"}, {"text": "text after math"}\n\nWRONG (FORBIDDEN):\n  {"text": "Câu 4: ... $(d): \\\\frac{x-3}{4}=...$ Vecto..."} ← LaTeX inside text!\n\nRIGHT:\n  [{"text": "Câu 4: ... "}, {"equations": "(d): \\\\frac{x-3}{4}=..."}, {"text": " Vecto nào... "}, {"equations": "(d)"}, {"text": "?"}]\n\nWRONG (FORBIDDEN):\n  {"text": "Câu 6: ... $(u_n)$ có $u_1=4$ và $d=-3$..."} ← all math in text!\n\nRIGHT:\n  [{"text": "Câu 6: Cho cấp số cộng "}, {"equations": "(u_n)"}, {"text": " có "}, {"equations": "u_1=4"}, {"text": " và công sai "}, {"equations": "d=-3"}, {"text": ". Giá trị của "}, {"equations": "u_5"}, {"text": " bằng"}]\n\nEach answer choice is its own line:\n  [{"text": "A. "}, {"equations": "\\\\vec{v_3}=(4;5;2)"}]\n  [{"text": "B. "}, {"equations": "\\\\vec{v_1}=(3;-2;1)"}]\n\nThe "text" field must be 100% clean natural language. Scan every word: if it looks like math (\\\\, ^, _, {, }, $, \\\\frac, \\\\vec, \\\\log), it goes in "equations". Return ONLY valid JSON. No explanation.' },
+                { type: 'image_url', image_url: { url: `data:${file.type};base64,${base64Data}` } }
+              ]}
+            ],
             response_format: { type: 'json_object' }
           })
         })
@@ -479,6 +483,8 @@ export default function App() {
           const arrayKey = Object.keys(parsed).find(key => Array.isArray(parsed[key]))
           items = arrayKey ? parsed[arrayKey] : [parsed]
         }
+
+
       } else {
         // Mặc định là Google AI
         const genAI = new GoogleGenerativeAI(apiKey)
@@ -509,36 +515,50 @@ export default function App() {
       const flatItems = Array.isArray(items) ? items.flat(Infinity).filter(item => item && typeof item === 'object') : []
       if (flatItems.length === 0) { setErrorMsg('No content found in image'); return }
 
+      // Nhóm các item liên tiếp vào paragraph
+      // Hai item cùng loại (text-text hoặc equations-equations) = xuống dòng
+      // Item text rồi equations (hoặc ngược lại) = cùng một dòng
+      const itemKind = (item) => item.text && !item.equations ? 't' : !item.text && item.equations ? 'e' : 'm'
+      const groups = []
+      let cur = []
+      for (let i = 0; i < flatItems.length; i++) {
+        const kind = itemKind(flatItems[i])
+        if (cur.length > 0 && itemKind(cur[cur.length - 1]) === kind) {
+          groups.push(cur)
+          cur = []
+        }
+        cur.push(flatItems[i])
+      }
+      if (cur.length > 0) groups.push(cur)
+
       let chain = ocrEditor.chain().focus()
       let insertedCount = 0
-      flatItems.forEach((item) => {
+      for (const group of groups) {
         const paragraphNodes = []
-
-        if (item.text) {
-          let cleanTextStr = item.text
-            .replace(/\$/g, '') // Remove any accidental $ symbols
-            .replace(/\\[{}]/g, '') // Remove escaped braces
-            .replace(/[{}]/g, '') // Remove remaining braces
-            .trim()
-
-          if (cleanTextStr) {
-            paragraphNodes.push({
-              type: 'text',
-              text: cleanTextStr + (item.equations ? ' ' : '') // Add space before equation if exists
-            })
+        for (const item of group) {
+          if (item.text) {
+            let cleanTextStr = item.text
+              .replace(/\$/g, '')
+              .replace(/\\[{}]/g, '')
+              .replace(/[{}]/g, '')
+              .trim()
+            if (cleanTextStr) {
+              paragraphNodes.push({
+                type: 'text',
+                text: cleanTextStr + (item.equations ? ' ' : '')
+              })
+            }
+          }
+          if (item.equations && item.equations.trim()) {
+            const cleanedLatex = normalizeLatex(item.equations)
+            if (cleanedLatex) {
+              paragraphNodes.push({
+                type: 'mathQuillEquation',
+                attrs: { latex: cleanedLatex }
+              })
+            }
           }
         }
-
-        if (item.equations && item.equations.trim()) {
-          const cleanedLatex = normalizeLatex(item.equations)
-          if (cleanedLatex) {
-            paragraphNodes.push({
-              type: 'mathQuillEquation',
-              attrs: { latex: cleanedLatex }
-            })
-          }
-        }
-
         if (paragraphNodes.length > 0) {
           chain = chain.insertContent({
             type: 'paragraph',
@@ -546,7 +566,7 @@ export default function App() {
           })
           insertedCount++
         }
-      })
+      }
       chain.run()
       setSuccessCount(insertedCount)
     } catch (err) {
