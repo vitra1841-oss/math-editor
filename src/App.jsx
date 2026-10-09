@@ -447,7 +447,7 @@ export default function App() {
       if (provider === 'groq') {
         const base64Data = await fileToBase64(file)
         const baseUrl = 'https://api.groq.com/openai/v1/chat/completions'
-        const model = 'meta-llama/llama-4-scout-17b-16e-instruct'
+        const model = 'qwen/qwen3.6-27b'
 
         const response = await fetch(baseUrl, {
           method: 'POST',

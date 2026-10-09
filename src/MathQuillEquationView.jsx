@@ -8,7 +8,7 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
   const { clearCanvasSelection, setActiveMathField, clearActiveMathField } = useEditorBridge()
 
   const [isEditing, setIsEditing] = useState(() => {
-    const initLatex = node.attrs.latex
+    const initLatex = typeof node.attrs.latex === 'string' ? node.attrs.latex : ''
     return !initLatex || initLatex.startsWith('__cmd__:')
   })
 
@@ -21,7 +21,7 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
     if (!mathFieldRef.current) return
     let currentLatex = mathFieldRef.current.latex()
 
-    if (currentLatex.startsWith('__cmd__:')) {
+    if (typeof currentLatex === 'string' && currentLatex.startsWith('__cmd__:')) {
       currentLatex = ''
     }
 
@@ -71,7 +71,7 @@ export default function MathQuillEquationView({ node, updateAttributes, selected
     })
 
     mathFieldRef.current = mathField
-    const initialLatex = node.attrs.latex
+    const initialLatex = typeof node.attrs.latex === 'string' ? node.attrs.latex : ''
 
     const focusTimer = setTimeout(() => {
       if (!mathField) return
